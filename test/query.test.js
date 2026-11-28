@@ -2488,3 +2488,59 @@ test('fetch 的 ByteString 错误也映射成请求头文案', async () => {
   const result = await createRunner({ fetchImpl: impl }).queryProvider(makeProvider())
   assert.equal(result.error, '请求头或令牌格式不合法，检查自定义请求头')
 })
+
+test('同一账号并发查询只登录一次，取消其中一个不影响另一个', async () => {
+  let logins = 0
+  let release = () => {}
+  const gate = new Promise((resolve) => { release = resolve })
+  const impl = recordingFetch(async (url) => {
+    if (url === LOGIN_URL) {
+      logins += 1
+      await gate
+      return responseOf(200, { data: { token: 'tok-shared' } })
+    }
+    return responseOf(200, { data: { balance: 7 } })
+  })
+  const runner = createRunner({ fetchImpl: impl })
+  const provider = makeProvider({ authType: 'login', loginUrl: LOGIN_URL, username: 'alice' })
+  const ac = new AbortController()
+  const cancelled = runner.queryProvider({ ...provider }, { signal: ac.signal })
+  const kept = runner.queryProvider({ ...provider })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  ac.abort()
+  release()
+  const [first, second] = await Promise.all([cancelled, kept])
+  assert.equal(logins, 1, '同一账号并发只登录一次')
+  assert.equal(first.ok, false, '被取消的调用返回失败')
+  assert.equal(second.ok, true, '另一个调用不受影响')
+  assert.equal(second.balance, 7)
+})
+
+test('pendingLogins 收尾只清理自己那一项', async () => {
+  let logins = 0
+  const gates = []
+  const impl = recordingFetch(async (url) => {
+    if (url === LOGIN_URL) {
+      logins += 1
+      await new Promise((resolve) => { gates.push(resolve) })
+      return responseOf(200, { data: { token: `tok-${logins}` } })
+    }
+    return responseOf(200, { data: { balance: 1 } })
+  })
+  const runner = createRunner({ fetchImpl: impl })
+  const provider = makeProvider({ authType: 'login', loginUrl: LOGIN_URL, username: 'alice' })
+  const first = runner.queryProvider({ ...provider })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  runner.clearTokenCache()
+  const second = runner.queryProvider({ ...provider })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(logins, 2, '清缓存后新一代会重新登录')
+  // 让旧一代先结束：它的 finally 不能把新一代的 pending 记录删掉
+  gates[0]()
+  await first
+  const third = runner.queryProvider({ ...provider })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(logins, 2, '旧登录收尾不应删掉新一代的 pending 记录')
+  gates.forEach((resolve) => resolve())
+  await Promise.all([second, third])
+})

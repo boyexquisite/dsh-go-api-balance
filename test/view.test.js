@@ -3752,3 +3752,34 @@ test('删除服务中止在途手动刷新后，会给剩余服务补一轮', as
   assert.ok(calls.filter((url) => url.includes('one.example.com')).length >= 2, `剩余服务没补刷：${calls.join(',')}`)
   store.dispose()
 })
+
+test('generation: 与配置对不上的结果缓存不会挂回卡片', async (t) => {
+  const provider = { ...makeProvider({ id: 'p_gen0001' }), generation: 'g-new' }
+  const stale = { ...makeResult(provider.id, { balance: 42 }), generation: 'g-old' }
+
+  const home = await tempHome(t)
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  await saveResults({ v: 1, results: { [provider.id]: stale } }, resultsPath(home))
+  const store = apply(fakeHost().ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, {}) })
+  await store.ensureReady()
+  assert.equal(store.state.results[provider.id], undefined, '上一版配置的结果不能挂回卡片')
+})
+
+test('generation: 匹配的缓存保留；老配置没有 generation 时也保留', async (t) => {
+  const homeA = await tempHome(t)
+  const provider = { ...makeProvider({ id: 'p_gen0002' }), generation: 'g-same' }
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(homeA))
+  await saveResults({ v: 1, results: { [provider.id]: { ...makeResult(provider.id, { balance: 42 }), generation: 'g-same' } } }, resultsPath(homeA))
+  const fresh = apply(fakeHost().ctx, { home: homeA, now: () => FIXED_NOW, fetchImpl: async () => response(200, {}) })
+  await fresh.ensureReady()
+  assert.equal(fresh.state.results[provider.id]?.balance, 42, '同一版配置的缓存要保留')
+
+  // 升级前的老配置（没有 generation）继续沿用原有缓存，别在升级瞬间把面板清空
+  const homeB = await tempHome(t)
+  const legacy = makeProvider({ id: 'p_gen0003' })
+  await saveConfig({ v: 1, providers: [legacy], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(homeB))
+  await saveResults({ v: 1, results: { [legacy.id]: makeResult(legacy.id, { balance: 77 }) } }, resultsPath(homeB))
+  const old = apply(fakeHost().ctx, { home: homeB, now: () => FIXED_NOW, fetchImpl: async () => response(200, {}) })
+  await old.ensureReady()
+  assert.equal(old.state.results[legacy.id]?.balance, 77, '老配置保留老缓存')
+})
