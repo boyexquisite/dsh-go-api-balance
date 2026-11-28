@@ -151,7 +151,8 @@ test('evalExpression 支持嵌套 [] 通配求和（含数字字符串）', () =
   assert.equal(evalExpression(obj, 'data[1].results[0].amount.value'), 3.5)
 })
 
-test('evalExpression 跳过缺失/非数字项，全无数值返回 null', () => {
+test('evalExpression：缺失/非数字分支让整笔合计未知（不再返回部分和）', () => {
+  // 2026-11-28（审查 P1-5）：原来会跳过非法项返回 6，把漏算的分支当成完整合计。
   const obj = {
     data: [
       { results: [{ amount: 2 }, { amount: 'abc' }, {}] },
@@ -159,10 +160,16 @@ test('evalExpression 跳过缺失/非数字项，全无数值返回 null', () =>
       {},
     ],
   }
-  assert.equal(evalExpression(obj, 'data[].results[].amount'), 6)
+  assert.equal(evalExpression(obj, 'data[].results[].amount'), null, '有非法/缺失项 → 未知')
   assert.equal(evalExpression(obj, 'data[].results[].missing'), null)
   assert.equal(evalExpression({ data: [] }, 'data[].amount'), null)
   assert.equal(evalExpression({ data: [{ amount: null }] }, 'data[].amount'), null)
+  // 全部有效才给合计（数字字符串照收）
+  assert.equal(evalExpression({ data: [{ amount: 2 }, { amount: '4' }] }, 'data[].amount'), 6)
+  // 有效 + 缺失 / 有效 + 非法：都是未知
+  assert.equal(evalExpression({ data: [{ amount: 5 }, {}] }, 'data[].amount'), null)
+  assert.equal(evalExpression({ data: [{ amount: 5 }, { amount: 'n/a' }] }, 'data[].amount'), null)
+  assert.equal(evalExpression({ data: [{ amount: 5 }, { amount: true }] }, 'data[].amount'), null)
 })
 
 test('内层 [] 为空数组时按 0 汇总（本月无调用），顶层空仍 null', () => {

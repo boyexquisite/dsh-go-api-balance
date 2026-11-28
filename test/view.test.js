@@ -3791,17 +3791,24 @@ test('多版本订阅：旧版面板翻页后仍收到 rows，新版不收', asy
   store.attach({ panel (id, definition) { store.__panel = definition } })
   await store.ensureReady()
   store.state.config.providers = Array.from({ length: 17 }, (_, index) => makeProvider({ id: `p_page${String(index).padStart(4, '0')}`, name: `p${index}` }))
+  // 真实宿主：v2 判定在 view(scope, caps) 上，data caps 只有 protocol/locale。
+  // 所以用两个 sessionId 模拟「老 App 的面板」和「新 App 的面板」同时在线。
+  const scopeOld = { sessionId: 'old-app' }
+  const scopeNew = { sessionId: 'new-app' }
+  store.__panel.view(scopeOld, { locale: 'zh-CN', components: ['list'] })
+  store.__panel.view(scopeNew, { locale: 'zh-CN', components: ['form', 'textField', 'tabs'] })
   const emitted = []
-  const stopOld = store.__panel.data({}, (data) => emitted.push(data), { locale: 'zh-CN', components: ['list'] })
+  const stopOld = store.__panel.data(scopeOld, (data) => emitted.push(data), { locale: 'zh-CN', protocol: 1 })
   assert.equal(emitted.at(-1).rows.length, 17)
-  store.__panel.view({}, { components: ['form', 'textField', 'tabs'] })
-  await store.actions['page-next']({}, { locale: 'zh-CN' })
+  await store.actions['page-next'](scopeOld, { locale: 'zh-CN' })
   assert.equal(Object.hasOwn(emitted.at(-1), 'rows'), true, '旧版订阅者不能因为新版请求就丢掉 rows')
   assert.equal(emitted.at(-1).rows.length, 17)
 
   const emittedNew = []
-  const stopNew = store.__panel.data({}, (data) => emittedNew.push(data), { locale: 'zh-CN', components: ['form', 'textField', 'tabs'] })
+  const stopNew = store.__panel.data(scopeNew, (data) => emittedNew.push(data), { locale: 'zh-CN', protocol: 1 })
   assert.equal(Object.hasOwn(emittedNew.at(-1), 'rows'), false, '新版订阅者不需要 rows')
+  await store.actions['page-next'](scopeNew, { locale: 'zh-CN' })
+  assert.equal(Object.hasOwn(emittedNew.at(-1), 'rows'), false, '广播后新版仍不需要 rows')
   stopOld()
   stopNew()
 })

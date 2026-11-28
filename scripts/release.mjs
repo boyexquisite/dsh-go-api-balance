@@ -11,7 +11,7 @@
 // remote never ends up with a tag but no branch (or vice versa). When a local
 // step fails after the bump, a rollback hint is printed.
 import { execFileSync } from 'node:child_process'
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -107,6 +107,19 @@ if (cwdTop === null || realpathSync(cwdTop) !== realpathSync(repoRoot)) {
   fail(`refusing to release: run this script from the repository root (${repoRoot}), not from "${process.cwd()}"`)
 }
 
+// ── preflight: stray temp files from an interrupted run ─────────────────────
+// 上次被 kill -9 可能留下 .package.json.<pid>.<rand>.tmp。它是未跟踪文件，
+// 会让下面「工作区必须干净」的检查永远失败；只清理本脚本自己的命名模式。
+const TMP_RE = /^\.package\.json\.\d+\.[a-z0-9]+\.tmp$/
+try {
+  for (const name of readdirSync(repoRoot)) {
+    if (!TMP_RE.test(name)) continue
+    try { unlinkSync(join(repoRoot, name)) } catch { /* 别的进程正在用 */ }
+  }
+} catch {
+  // 读不到目录交给后面的检查报错
+}
+
 // ── preflight: branch, worktree, version, changelog, tags ───────────────────
 const currentBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim()
 if (currentBranch !== branch) {
@@ -183,9 +196,15 @@ if (dryRun) {
 let written = false
 let committed = false
 let tagged = false
+let tmpPath = null
 try {
   pkg.version = version
-  writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n')
+  // package.json 是 release 里唯一被改的文件：写临时文件再 rename（原子替换），
+  // 中途失败不会留下半截 JSON——旧代码直接覆盖写，磁盘满/被打断就把清单写坏。
+  tmpPath = join(repoRoot, `.package.json.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`)
+  writeFileSync(tmpPath, JSON.stringify(pkg, null, 2) + '\n', { mode: 0o644 })
+  renameSync(tmpPath, pkgPath)
+  tmpPath = null
   written = true
   gitRun(['add', 'package.json'])
   gitRun(['commit', '-m', `Release ${version}`])
@@ -195,10 +214,15 @@ try {
   console.log(`Pushing branch ${branch} and tag v${version} atomically…`)
   gitRun(pushArgs)
 } catch (error) {
+  if (tmpPath !== null) {
+    try { unlinkSync(tmpPath) } catch { /* 已经 rename 或删掉了 */ }
+  }
   console.error(`\nrelease failed: ${error.message}`)
   console.error('\nThe remote was NOT changed (the push is atomic). To undo the local steps:')
   if (committed) console.error(`  git reset --hard HEAD~1        # drop the local "Release ${version}" commit (version bump only)`)
-  else if (written) console.error('  git restore package.json       # undo the local version bump')
+  // 版本号可能已经 git add 暂存了：git restore 只回工作区，会从 index（已是新版本）恢复，
+  // 等于什么都没做。要连暂存区一起回。
+  else if (written) console.error('  git restore --staged --worktree package.json   # undo the local version bump (worktree + index)')
   if (tagged) console.error(`  git tag -d v${version}`)
   console.error('Then fix the reported problem and run the script again.')
   process.exit(1)

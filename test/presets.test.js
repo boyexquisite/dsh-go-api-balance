@@ -339,7 +339,7 @@ test('newapi 预设订阅走独立接口 /api/subscription/self（v2.0 修正）
       // 2026-11-28：amount_total=0 表示无限制，减法会算出负数
       zeroIsUnlimited: true,
     },
-    { label: '订阅到期', path: 'data.subscriptions[0].subscription.end_time', kind: 'date' },
+    { label: '订阅到期', path: 'data.subscriptions[0].subscription.end_time', kind: 'datetime' },
     { label: '订阅总量', path: 'data.subscriptions[].subscription.amount_total' },
     { label: '订阅已用', path: 'data.subscriptions[].subscription.amount_used' },
   ])
@@ -474,12 +474,13 @@ test('opencode-go 预设：订阅窗口百分比，卡片显示滚动剩余', ()
   assert.equal(draft.symbol, '%')
   assert.equal(draft.decimals, 0)
   assert.equal(draft.usageScale, false)
-  assert.equal(draft.detailPaths[0].kind, 'date')
+  // 2026-11-28（审查 P2-3）：重置时间要带时分，预设与保存校验都必须是 datetime。
+  assert.equal(draft.detailPaths[0].kind, 'datetime')
   assert.equal(draft.detailPaths[0].path, 'usage.rolling.resetsAt')
   const result = validateProvider({ ...draft, secret: 'sk-test' })
   assert.equal(result.ok, true)
   assert.equal(result.provider.decimals, 0)
-  assert.equal(result.provider.detailPaths[0].kind, 'date')
+  assert.equal(result.provider.detailPaths[0].kind, 'datetime')
 })
 
 test('openai-codex 预设：只读 DSH OAuth，按 5 小时/周窗口显示剩余百分比', () => {
@@ -516,8 +517,8 @@ test('commandcode 预设：月度剩余额度 + 5h/周剩余金额', () => {
   assert.equal(draft.symbol, '$')
   assert.equal(draft.decimals, 2)
   assert.deepEqual(draft.detailPaths.map((row) => row.label), ['本月额度', '5小时已用', '本周已用', '5小时重置', '本周重置'])
-  assert.equal(draft.detailPaths[3].kind, 'date')
-  assert.equal(draft.detailPaths[4].kind, 'date')
+  assert.equal(draft.detailPaths[3].kind, 'datetime')
+  assert.equal(draft.detailPaths[4].kind, 'datetime')
   const result = validateProvider({ ...draft, secret: 'user-test' })
   assert.equal(result.ok, true)
   assert.equal(result.provider.usageFields[0].path, draft.usageFields[0].path)

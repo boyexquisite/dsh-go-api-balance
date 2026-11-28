@@ -800,12 +800,16 @@ test('用量 usageArrayPath 为空时对整份响应 JSON 用 evalExpression', a
   }
 })
 
-test('用量没有数组可取时为空数组', async () => {
+test('响应里完全没有用量数据时，字段保留为 null（卡片显示「—」，2026-11-28 N7）', async () => {
   const impl = balanceAndUsageFetch(responseOf(200, { code: 0, message: 'ok' }))
   const runner = createRunner({ fetchImpl: impl })
   const result = await runner.queryProvider(usageProvider())
   assert.equal(result.ok, true)
-  assert.deepEqual(result.usage, [])
+  // 整行消失会让用户以为没配用量指标；保留 null 让卡片显示「—」。
+  assert.deepEqual(result.usage, [
+    { label: '近7天 Token', value: null },
+    { label: '近7天 请求', value: null },
+  ])
 })
 
 test('usageArrayPath 指向对象时按单行处理', async () => {
@@ -818,7 +822,7 @@ test('usageArrayPath 指向对象时按单行处理', async () => {
   ])
 })
 
-test('用量字段取不到或非数字时省略该字段', async () => {
+test('逐行用量：有行取不到数就整笔省略，不给部分和（2026-11-28 P1-5）', async () => {
   const impl = balanceAndUsageFetch(responseOf(200, {
     data: [
       { token_used: 10 },
@@ -828,9 +832,21 @@ test('用量字段取不到或非数字时省略该字段', async () => {
   }))
   const runner = createRunner({ fetchImpl: impl })
   const result = await runner.queryProvider(usageProvider({ usageArrayPath: 'data' }))
+  // 两列都缺行：Token 第二行非法、请求第一行缺失。漏算的数字不能当完整合计显示，
+  // 所以值是 null（卡片「—」），而不是把 10 / 4 当成 7 天总量。
   assert.deepEqual(result.usage, [
-    { label: '近7天 Token', value: 10 },
-    { label: '近7天 请求', value: 4 },
+    { label: '近7天 Token', value: null },
+    { label: '近7天 请求', value: null },
+  ])
+
+  // 全部行都有有效数字时照常求和（数字字符串也认）
+  const okImpl = balanceAndUsageFetch(responseOf(200, {
+    data: [{ token_used: 10 }, { token_used: '5' }],
+  }))
+  const okResult = await createRunner({ fetchImpl: okImpl }).queryProvider(usageProvider({ usageArrayPath: 'data' }))
+  assert.deepEqual(okResult.usage, [
+    { label: '近7天 Token', value: 15 },
+    { label: '近7天 请求', value: null },
   ])
 })
 
@@ -874,7 +890,10 @@ test('余额失败但用量成功：usage 保留，error 不被污染', async ()
   const result = await runner.queryProvider(usageProvider({ usageArrayPath: 'data' }))
   assert.equal(result.ok, false)
   assert.match(result.error, /对方服务出错/)
-  assert.deepEqual(result.usage, [{ label: '近7天 Token', value: 6 }])
+  assert.deepEqual(result.usage, [
+    { label: '近7天 Token', value: 6 },
+    { label: '近7天 请求', value: null },
+  ])
 })
 
 test('余额字段解析失败但用量成功：usage 保留、error 照旧', async () => {
@@ -886,7 +905,10 @@ test('余额字段解析失败但用量成功：usage 保留、error 照旧', as
   const result = await runner.queryProvider(usageProvider({ usageArrayPath: 'data' }))
   assert.equal(result.ok, false)
   assert.equal(result.error, '解析不到余额字段，检查取值路径')
-  assert.deepEqual(result.usage, [{ label: '近7天 请求', value: 2 }])
+  assert.deepEqual(result.usage, [
+    { label: '近7天 Token', value: null },
+    { label: '近7天 请求', value: 2 },
+  ])
 })
 
 test('用量失败静默：HTTP / 非 JSON / 网络异常都不写 error', async () => {
@@ -966,7 +988,10 @@ test('usageScale 不影响 query 返回的原始数值', async () => {
   const impl = balanceAndUsageFetch(responseOf(200, { data: [{ token_used: 1234567 }] }))
   const runner = createRunner({ fetchImpl: impl })
   const result = await runner.queryProvider(usageProvider({ usageArrayPath: 'data', usageScale: true }))
-  assert.deepEqual(result.usage, [{ label: '近7天 Token', value: 1234567 }])
+  assert.deepEqual(result.usage, [
+    { label: '近7天 Token', value: 1234567 },
+    { label: '近7天 请求', value: null },
+  ])
 })
 
 test('用量数组路径非法（绕过校验）时静默为空', async () => {
@@ -1509,7 +1534,9 @@ test('同响应用量：usageArrayPath 非空时数组逐项求和、对象单�
     usageArrayPath: 'usage',
     usageFields: [{ label: 'Token', path: 'tokens' }],
   }))
-  assert.deepEqual(arrayResult.usage, [{ label: 'Token', value: 5 }])
+  // 第三行缺 tokens：整笔未知（以前会显示 5，把漏算的一行藏起来）；
+  // 保留 null 让卡片显示「—」（复审 N7）。
+  assert.deepEqual(arrayResult.usage, [{ label: 'Token', value: null }])
 
   const objectImpl = recordingFetch(() => responseOf(200, {
     data: { balance: 1 },
@@ -2063,7 +2090,7 @@ test('openai-codex：复用 DSH OAuth 凭据读取 5 小时/周额度，不保�
   ])
   assert.deepEqual(result.details.slice(0, 2), [
     { label: '套餐', value: 'plus', kind: 'text' },
-    { label: '5小时重置', value: 1700003600, kind: 'date' },
+    { label: '5小时重置', value: 1700003600, kind: 'datetime' },
   ])
   assert.equal(impl.calls[0].url, 'https://chatgpt.com/backend-api/wham/usage')
   assert.equal(impl.calls[0].init.headers.Authorization, 'Bearer oauth-secret')
@@ -2131,7 +2158,7 @@ test('opencode-go：百分比转剩余，重置时间作为日期明细', async 
   ])
   assert.equal(result.details[0].label, '5小时重置')
   assert.equal(result.details[0].value, '2026-11-24T03:00:00.000Z')
-  assert.equal(result.details[0].kind, 'date')
+  assert.equal(result.details[0].kind, 'datetime', '2026-11-28 P2-3：重置时间要带时分')
 })
 
 test('commandcode：月度剩余额度 + 5h/周剩余金额', async () => {
@@ -2159,8 +2186,8 @@ test('commandcode：月度剩余额度 + 5h/周剩余金额', async () => {
     { label: '5小时已用', value: 0.59 },
     { label: '本周已用', value: 0.59 },
   ])
-  assert.equal(result.details[3].kind, 'date')
-  assert.equal(result.details[4].kind, 'date')
+  assert.equal(result.details[3].kind, 'datetime')
+  assert.equal(result.details[4].kind, 'datetime')
 })
 
 // ---------- v0.6.1 审计修复 ----------
