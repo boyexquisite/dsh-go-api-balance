@@ -2544,3 +2544,87 @@ test('pendingLogins 收尾只清理自己那一项', async () => {
   gates.forEach((resolve) => resolve())
   await Promise.all([second, third])
 })
+
+test('共享登录：各等待者按自己的预算收尾，取消报「已取消」', async () => {
+  const provider = makeProvider({ authType: 'login', loginUrl: LOGIN_URL, username: 'alice' })
+  const slowLogin = () => createRunner({
+    fetchImpl: recordingFetch(async (url, init) => {
+      if (url === LOGIN_URL) {
+        return await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve(responseOf(200, { data: { token: 'tok' } })), 120)
+          init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('abort')) })
+        })
+      }
+      return responseOf(200, { data: { balance: 1 } })
+    }),
+  })
+
+  // 后加入者用自己更小的预算退出，不被前者拖长
+  const runnerA = slowLogin()
+  const first = runnerA.queryProvider({ ...provider }, { timeoutMs: 300 })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const started = Date.now()
+  const second = await runnerA.queryProvider({ ...provider }, { timeoutMs: 20 })
+  assert.equal(second.ok, false)
+  assert.match(second.error, /超时/)
+  assert.ok(Date.now() - started < 90, '后加入者应按自己的预算退出')
+  await first.catch(() => {})
+
+  // 首个调用者的短超时不会把后来的长预算调用拖下水
+  const runnerB = slowLogin()
+  const short = runnerB.queryProvider({ ...provider }, { timeoutMs: 30 }).catch(() => null)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const long = await runnerB.queryProvider({ ...provider }, { timeoutMs: 500 })
+  assert.equal(long.ok, true, '后来的调用仍应等到共享登录结果')
+  await short
+
+  // 取消要报「已取消」，不是普通查询失败
+  const runnerC = slowLogin()
+  const ac = new AbortController()
+  const pending = runnerC.queryProvider({ ...provider }, { signal: ac.signal, timeoutMs: 500 })
+  setTimeout(() => ac.abort(), 10)
+  const cancelled = await pending
+  assert.equal(cancelled.ok, false)
+  assert.match(cancelled.error, /已取消/)
+})
+
+test('token 缓存键包含 tokenPath：改取值路径会重新登录', async () => {
+  let logins = 0
+  const auth = []
+  const impl = recordingFetch(async (url, init) => {
+    if (url === LOGIN_URL) {
+      logins += 1
+      return responseOf(200, { a: 'A', b: 'B' })
+    }
+    auth.push(init.headers.Authorization)
+    return responseOf(200, { data: { balance: 1 } })
+  })
+  const runner = createRunner({ fetchImpl: impl })
+  const base = makeProvider({ authType: 'login', loginUrl: LOGIN_URL, username: 'alice' })
+  await runner.queryProvider({ ...base, tokenPath: 'a' })
+  await runner.queryProvider({ ...base, tokenPath: 'b' })
+  assert.equal(logins, 2, '换 tokenPath 必须重新登录')
+  assert.deepEqual(auth, ['Bearer A', 'Bearer B'])
+})
+
+test('超限不干等 reader.cancel()；非流式 text() 也能按时退出', async () => {
+  const provider = makeProvider({ url: 'https://a.example.test/balance', authType: 'bearer', secret: 'k', balancePath: 'balance' })
+  const stuckStream = {
+    status: 200,
+    body: new ReadableStream({ start (controller) { controller.enqueue(new Uint8Array(262145)) }, cancel () { return new Promise(() => {}) } }),
+  }
+  const blocked = createRunner({ fetchImpl: async () => stuckStream, defaultTimeoutMs: 20 })
+  const first = await Promise.race([
+    blocked.queryProvider(provider).then((r) => r.error || 'completed'),
+    new Promise((resolve) => setTimeout(() => resolve('仍未结束'), 200)),
+  ])
+  assert.match(first, /太大/, '超限要立刻报错，不能等 cancel() 挂在那里')
+
+  const stuckText = { status: 200, text: () => new Promise(() => {}) }
+  const second = createRunner({ fetchImpl: async () => stuckText, defaultTimeoutMs: 20 })
+  const raced = await Promise.race([
+    second.queryProvider(provider).then((r) => r.error || 'completed'),
+    new Promise((resolve) => setTimeout(() => resolve('仍未结束'), 200)),
+  ])
+  assert.notEqual(raced, '仍未结束', 'text() 不返回时也要按超时退出')
+})

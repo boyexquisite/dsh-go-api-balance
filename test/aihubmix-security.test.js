@@ -168,3 +168,44 @@ test('clearExtra: 同源编辑可以显式清掉已保存的请求头和请求�
   assert.equal(saved.bodyText, '')
   assert.equal(saved.method, 'POST')
 })
+
+test('同源换方法时用户填的新请求体不被当作旧值拦截', async (t) => {
+  const home = await homeFor(t)
+  const provider = { ...presetDraft('deepseek'), id: 'p_ctest01', preset: 'custom', url: 'https://a.example.test/balance', method: 'GET', secret: 'FAKE-old', bodyText: '{"old":"OLD"}', enriched: true }
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  const store = createStore({ home, fetchImpl: async () => response() })
+  await store.ensureReady()
+  await store.actions['card-edit']({}, { value: { id: 'p_ctest01' } })
+  const effects = await store.actions.save({}, event({ 'data.form.method': 'POST', 'data.form.bodyText': '{"new":"VALUE"}' }))
+  assert.equal(effects.at(-1).text, '已保存')
+  const saved = (await loadConfig(configPath(home))).providers[0]
+  assert.equal(saved.method, 'POST')
+  assert.equal(saved.bodyText, '{"new":"VALUE"}')
+})
+
+test('删掉可选端点不会顺手清掉主请求仍在用的头和体', async (t) => {
+  const home = await homeFor(t)
+  const provider = {
+    ...presetDraft('deepseek'),
+    id: 'p_ctest02',
+    preset: 'custom',
+    url: 'https://a.example.test/balance',
+    method: 'POST',
+    secret: 'FAKE-old',
+    headersText: '{"X-Key":"OLD"}',
+    bodyText: '{"old":"OLD"}',
+    extraUrl: 'https://a.example.test/extra',
+    extraFields: [{ label: 'x', path: 'data.v' }],
+    enriched: true,
+  }
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  const store = createStore({ home, fetchImpl: async () => response() })
+  await store.ensureReady()
+  await store.actions['card-edit']({}, { value: { id: 'p_ctest02' } })
+  const effects = await store.actions.save({}, event({ 'data.form.extraUrl': '', 'data.form.extraFieldsText': '' }))
+  assert.equal(effects.at(-1).text, '已保存')
+  const saved = (await loadConfig(configPath(home))).providers[0]
+  assert.equal(saved.extraUrl, '')
+  assert.equal(saved.headersText, '{"X-Key":"OLD"}', '主请求没换目标，头要留着')
+  assert.equal(saved.bodyText, '{"old":"OLD"}')
+})

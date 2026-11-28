@@ -3783,3 +3783,25 @@ test('generation: 匹配的缓存保留；老配置没有 generation 时也保�
   await old.ensureReady()
   assert.equal(old.state.results[legacy.id]?.balance, 77, '老配置保留老缓存')
 })
+
+test('多版本订阅：旧版面板翻页后仍收到 rows，新版不收', async (t) => {
+  const home = await tempHome(t)
+  const { ctx } = fakeHost()
+  const store = apply(ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, { data: { balance: 1 } }) })
+  store.attach({ panel (id, definition) { store.__panel = definition } })
+  await store.ensureReady()
+  store.state.config.providers = Array.from({ length: 17 }, (_, index) => makeProvider({ id: `p_page${String(index).padStart(4, '0')}`, name: `p${index}` }))
+  const emitted = []
+  const stopOld = store.__panel.data({}, (data) => emitted.push(data), { locale: 'zh-CN', components: ['list'] })
+  assert.equal(emitted.at(-1).rows.length, 17)
+  store.__panel.view({}, { components: ['form', 'textField', 'tabs'] })
+  await store.actions['page-next']({}, { locale: 'zh-CN' })
+  assert.equal(Object.hasOwn(emitted.at(-1), 'rows'), true, '旧版订阅者不能因为新版请求就丢掉 rows')
+  assert.equal(emitted.at(-1).rows.length, 17)
+
+  const emittedNew = []
+  const stopNew = store.__panel.data({}, (data) => emittedNew.push(data), { locale: 'zh-CN', components: ['form', 'textField', 'tabs'] })
+  assert.equal(Object.hasOwn(emittedNew.at(-1), 'rows'), false, '新版订阅者不需要 rows')
+  stopOld()
+  stopNew()
+})
