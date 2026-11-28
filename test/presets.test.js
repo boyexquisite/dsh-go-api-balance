@@ -44,8 +44,9 @@ test('acedata 模板：邮箱登录、积分余额与近 7 天用量', () => {
     { label: '账户数', path: 'count', kind: 'count' },
   ])
   assert.deepEqual(draft.usageFields, [
-    { label: '近7天调用', path: 'requests' },
-    { label: '近7天消耗', path: 'total' },
+    // 2026-11-28：积分要保留小数（6.74 不能显示成 7），调用次数仍是整数。
+    { label: '近7天调用', path: 'requests', kind: 'count' },
+    { label: '近7天消耗', path: 'total', kind: 'amount', decimals: 2 },
   ])
   assert.equal(draft.symbol, '')
   assert.equal(draft.decimals, 2)
@@ -335,6 +336,8 @@ test('newapi 预设订阅走独立接口 /api/subscription/self（v2.0 修正）
     {
       label: '订阅剩余',
       path: 'data.subscriptions[].subscription.amount_total - data.subscriptions[].subscription.amount_used',
+      // 2026-11-28：amount_total=0 表示无限制，减法会算出负数
+      zeroIsUnlimited: true,
     },
     { label: '订阅到期', path: 'data.subscriptions[0].subscription.end_time', kind: 'date' },
     { label: '订阅总量', path: 'data.subscriptions[].subscription.amount_total' },
@@ -426,13 +429,13 @@ test('anthropic-cost 预设：header 鉴权 + ISO 占位符 + 分→元 divisor 
   assert.equal(draft.name, 'Claude 花费')
   assert.equal(
     draft.url,
-    'https://api.anthropic.com/v1/organizations/cost_report?starting_at={month_start_iso}&ending_at={now_iso}&bucket_width=1d&limit=31',
+    'https://api.anthropic.com/v1/organizations/cost_report?starting_at={month_start_utc_iso}&ending_at={today_utc_iso}&bucket_width=1d&limit=31',
   )
   assert.equal(draft.authType, 'header')
   assert.equal(draft.secretHeader, 'x-api-key')
   assert.deepEqual(JSON.parse(draft.headersText), { 'anthropic-version': '2023-06-01' })
   assert.equal(draft.balancePath, '')
-  assert.deepEqual(draft.usageFields, [{ label: '本月花费', path: 'data[].results[].amount' }])
+  assert.deepEqual(draft.usageFields, [{ label: '本月花费（不含今日）', path: 'data[].results[].amount' }])
   assert.equal(draft.usageScale, true)
   assert.equal(draft.divisor, 100)
   assert.equal(draft.symbol, '$')

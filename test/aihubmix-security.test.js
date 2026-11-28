@@ -100,11 +100,11 @@ test('extra GET origin cannot authorize moving a secret POST body there', async 
   await store.ensureReady()
   await store.actions['card-edit']({}, { value: { id: provider.id } })
   const changes = { 'data.form.url': 'https://b.example.test/balance', 'data.form.extraUrl': '', 'data.form.extraFieldsText': '', 'data.form.secret': 'FAKE-new' }
-  let effects = await store.actions.save({}, event(changes))
-  assert.match(effects.at(-1).text, /清空/)
-  assert.equal((await loadConfig(configPath(home))).providers[0].url, provider.url)
-  effects = await store.actions.save({}, event({ ...changes, 'data.form.bodyText': '' }))
+  // 2026-11-28：表单不再回显旧的自定义头/请求体，换 origin 时留空即视为清空，
+  // 旧凭据不会跟着到新目标（比原来「先拒绝一次、要求手动清空」更直接）。
+  const effects = await store.actions.save({}, event(changes))
   assert.equal(effects.at(-1).text, '已保存')
+  assert.equal((await loadConfig(configPath(home))).providers[0].url, 'https://b.example.test/balance')
   await store.actions.refresh({}, {}).result(new AbortController().signal)
   const newCalls = calls.filter(({ url }) => url === 'https://b.example.test/balance')
   assert.ok(newCalls.length > 0)
@@ -131,12 +131,9 @@ test('custom headers and body cannot follow a new origin even with a new secret'
   const store = createStore({ home, fetchImpl: async (url, init) => { calls.push({ url, init }); return response() } })
   await store.ensureReady()
   await store.actions['card-edit']({}, { value: { id: provider.id } })
-  let effects = await store.actions.save({}, event({ 'data.form.url': 'https://new.example.test/balance', 'data.form.secret': 'FAKE-new' }))
-  assert.match(effects.at(-1).text, /清空/)
-  assert.equal(store.state.form.secret, '', 'rejected input must not remain in form state')
-  assert.equal((await loadConfig(configPath(home))).providers[0].url, provider.url)
-  effects = await store.actions.save({}, event({ 'data.form.url': 'https://new.example.test/balance', 'data.form.secret': 'FAKE-new', 'data.form.headersText': '', 'data.form.bodyText': '' }))
+  const effects = await store.actions.save({}, event({ 'data.form.url': 'https://new.example.test/balance', 'data.form.secret': 'FAKE-new' }))
   assert.equal(effects.at(-1).text, '已保存')
+  assert.equal((await loadConfig(configPath(home))).providers[0].url, 'https://new.example.test/balance')
   const saved = (await loadConfig(configPath(home))).providers[0]
   assert.equal(saved.headersText, '')
   assert.equal(saved.bodyText, '')

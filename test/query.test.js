@@ -1732,7 +1732,9 @@ test('OpenAI 花费全链路：占位符替换 + 嵌套数组求和', async () =
 
 test('Claude 花费全链路：x-api-key + anthropic-version + ISO 月份 + 分为单位', async () => {
   const at = new Date(2026, 10, 13, 9, 30, 0).getTime()
-  const monthStart = new Date(2026, 10, 1, 0, 0, 0).getTime()
+  // Anthropic 的日桶按 UTC 对齐、且不含当天未完成的桶：边界要按 UTC 算，不是本地月初。
+  const utcMonthStart = Date.UTC(2026, 10, 1)
+  const utcToday = Date.UTC(2026, 10, 13)
   const provider = validateProvider({
     ...presetDraft('anthropic-cost'),
     secret: 'sk-ant-test',
@@ -1760,7 +1762,7 @@ test('Claude 花费全链路：x-api-key + anthropic-version + ISO 月份 + 分�
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
   assert.equal(result.balance, null)
-  assert.deepEqual(result.usage, [{ label: '本月花费', value: 150 }])
+  assert.deepEqual(result.usage, [{ label: '本月花费（不含今日）', value: 150 }])
   assert.equal(provider.divisor, 100)
   assert.deepEqual(result.extra, [
     { label: '本月输入 Token', value: 2000, kind: 'count' },
@@ -1769,12 +1771,13 @@ test('Claude 花费全链路：x-api-key + anthropic-version + ISO 月份 + 分�
     { label: '缓存写 Token', value: 500, kind: 'count' },
   ])
   const parsed = new URL(impl.calls[0].url)
-  assert.equal(parsed.searchParams.get('starting_at'), isoOf(monthStart))
+  assert.equal(parsed.searchParams.get('starting_at'), isoOf(utcMonthStart))
+  assert.equal(parsed.searchParams.get('ending_at'), isoOf(utcToday))
   assert.equal(impl.calls[0].init.headers['x-api-key'], 'sk-ant-test')
   assert.equal(impl.calls[0].init.headers['anthropic-version'], '2023-06-01')
   assert.equal(impl.calls[0].init.headers.Authorization, undefined)
   const usageUrl = new URL(impl.calls.find((call) => call.url.includes('/usage_report/messages')).url)
-  assert.equal(usageUrl.searchParams.get('starting_at'), isoOf(monthStart))
+  assert.equal(usageUrl.searchParams.get('starting_at'), isoOf(utcMonthStart))
   assert.equal(usageUrl.searchParams.get('limit'), '31')
 })
 

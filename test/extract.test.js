@@ -169,6 +169,11 @@ test('内层 [] 为空数组时按 0 汇总（本月无调用），顶层空仍 
   // 2026-11-27 全检 P2：OpenAI/Claude 花费为 0 的月份原来整行显示「—」。
   assert.equal(evalExpression({ data: [{ results: [] }] }, 'data[].results[].amount'), 0)
   assert.equal(evalExpression({ data: [{ results: [] }] }, 'data[].results[].missing'), 0)
+  // 2026-11-28：混合分支（一桶空数组、另一桶缺字段）不是「零消耗」，是数据不完整
+  assert.equal(evalExpression({ data: [{ results: [] }, { results: [{}] }] }, 'data[].results[].amount'), null)
+  assert.equal(evalExpression({ data: [{ results: [] }, {}] }, 'data[].results[].amount'), null)
+  // 两桶都是明确空数组 → 真的是 0
+  assert.equal(evalExpression({ data: [{ results: [] }, { results: [] }] }, 'data[].results[].amount'), 0)
   // 顶层就没有数据时不能冒充 0
   assert.equal(evalExpression({ data: [] }, 'data[].results[].amount'), null)
   assert.equal(evalExpression({}, 'data[].results[].amount'), null)

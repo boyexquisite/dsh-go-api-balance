@@ -1756,6 +1756,12 @@ test('normalizeSiteBase: 去尾斜杠、剥已知后台路径、剥 /v1、保留
   for (const [input, expected] of cases) {
     assert.equal(normalizeSiteBase(input), expected, JSON.stringify(input))
   }
+  // 2026-11-28：WHATWG URL 会静默删掉换行/制表符，归一化不能把非法输入洗成合法地址
+  // （`https://a.com\n@evil.com/v1` 会变成 host=evil.com，密钥就发给了攻击者）。
+  assert.equal(normalizeSiteBase('https://trusted.example\n@evil.example/v1'), '')
+  assert.equal(normalizeSiteBase('https://trusted.example\t@evil.example/v1'), '')
+  assert.equal(normalizeSiteBase('https://evil.example\x00/v1'), '')
+  assert.equal(normalizeSiteBase('https://user:pw@evil.example/v1'), '')
   assert.equal(normalizeSiteBase(null), '')
   assert.equal(normalizeSiteBase(123), '')
   assert.doesNotThrow(() => normalizeSiteBase('not a url'))
@@ -1820,16 +1826,18 @@ test('卡片预算：服务很多时按节点预算截断并给提示，data.car
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
   assert.ok(Buffer.byteLength(JSON.stringify(view)) <= 32768)
   const cardCount = view.children.filter((child) => child.type === 'stack' && child.style && child.style.card === 'surface').length
-  assert.ok(cardCount > 0 && cardCount <= 24, `显示 ${cardCount} 张卡片`)
+  // 2026-11-28 起按页显示（每页最多 8 家），超出节点预算的仍在页内截断并给提示。
+  assert.ok(cardCount > 0 && cardCount <= 8, `显示 ${cardCount} 张卡片`)
   const last = view.children.at(-1)
   assert.equal(last.type, 'actions')
   const hint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('未显示'))
-  if (cardCount < 24) {
-    assert.ok(hint, '隐藏的服务要给一行提示')
-    assert.ok(hint.text.includes(String(24 - cardCount)))
+  if (cardCount < 8) {
+    assert.ok(hint, '页内被预算挡掉的服务要给一行提示')
   } else {
     assert.equal(hint, undefined)
   }
+  const pageHint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('页'))
+  assert.ok(pageHint, '多页时要有页码提示，否则后面的服务没有入口')
   assertResolvable(view, data, 'many-cards')
 })
 
@@ -1874,12 +1882,14 @@ test('卡片不再产生 input；多服务仍按节点预算截断并给提示',
   const stats = viewStats(view)
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
   const cardCount = view.children.filter((child) => child.type === 'stack' && child.style && child.style.card === 'surface').length
-  assert.ok(cardCount > 0 && cardCount < 24)
+  assert.ok(cardCount > 0 && cardCount <= 8)
   const names = view.children.filter((child) => child.type === 'stack').map((child) => nodesOfType(child, 'text')[0].text)
   assert.deepEqual(names, state.config.providers.slice(0, cardCount).map((provider) => provider.name))
+  // 分页后第 1 页满 8 家时没有「未显示」提示，改由页码提示兜住后面的服务。
   const hint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('未显示'))
-  assert.ok(hint)
-  assert.ok(hint.text.includes(String(24 - cardCount)))
+  if (cardCount < 8) assert.ok(hint, '页内被预算挡掉时要给提示')
+  const pageHint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('页'))
+  assert.ok(pageHint, '多页时要有页码提示')
 })
 
 
