@@ -142,3 +142,29 @@ test('custom headers and body cannot follow a new origin even with a new secret'
   assert.ok(newCalls.length > 0)
   assert.ok(newCalls.every(({ init }) => !/FAKE-header|FAKE-body|FAKE-old/.test(JSON.stringify(init))))
 })
+
+test('clearExtra: 同源编辑可以显式清掉已保存的请求头和请求体', async (t) => {
+  const home = await homeFor(t)
+  const provider = {
+    ...presetDraft('deepseek'),
+    id: 'p_testabcd',
+    preset: 'custom',
+    url: 'https://a.example.test/balance',
+    method: 'GET',
+    secret: 'FAKE-old',
+    headersText: '{"X-Key":"FAKE-header"}',
+    bodyText: '{"password":"FAKE-body"}',
+    enriched: true,
+  }
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  const store = createStore({ home, fetchImpl: async () => response() })
+  await store.ensureReady()
+  await store.actions['card-edit']({}, { value: { id: provider.id } })
+  // 表单不回显旧值；同源留空本来=沿用，所以「删除」需要一个显式开关。
+  const effects = await store.actions.save({}, event({ 'data.form.method': 'POST', 'data.form.clearExtra': true }))
+  assert.equal(effects.at(-1).text, '已保存')
+  const saved = (await loadConfig(configPath(home))).providers[0]
+  assert.equal(saved.headersText, '')
+  assert.equal(saved.bodyText, '')
+  assert.equal(saved.method, 'POST')
+})
