@@ -22,12 +22,23 @@ async function sourceFiles (dir) {
   return out
 }
 
+// devDependencies 只在本地开发时装，不进 tarball、不参与运行时，也不随发布走。
+// 用户 npm i 时看到的依赖树仍然为零，所以这里放行本地类型检查工具链；
+// 其他 devDependency 仍按「不许加」处理，防止有人借道引入会在安装时执行的东西。
+const ALLOWED_DEV_DEPENDENCIES = new Set(['typescript', '@types/node'])
+
 test('安全基线：零运行时依赖、无安装/发布脚本', async () => {
   const pkg = await readJson('package.json')
-  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies']) {
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
     const value = pkg[field]
     assert.ok(value === undefined || Object.keys(value).length === 0, `${field} 必须为空`)
   }
+  const unexpectedDev = Object.keys(pkg.devDependencies || {})
+    .filter(name => !ALLOWED_DEV_DEPENDENCIES.has(name))
+  assert.deepEqual(
+    unexpectedDev, [],
+    `devDependencies 只允许类型检查工具链（${[...ALLOWED_DEV_DEPENDENCIES].join(', ')}）`,
+  )
   const scripts = pkg.scripts || {}
   // npm 会在安装/打包时自动执行这些钩子；本插件只允许显式运行的普通脚本。
   const installHooks = new Set([

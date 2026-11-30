@@ -1,0 +1,30 @@
+{
+  "generated": "2026-11-30T07:37:32.653Z",
+  "errors": [
+    "lib/config.js | TS2339 | Property 'staleMs' does not exist on type 'object'.",
+    "lib/config.js | TS2339 | Property 'waitMs' does not exist on type 'object'.",
+    "lib/index.js | TS2339 | Property 'fetchImpl' does not exist on type 'object'.",
+    "lib/index.js | TS2339 | Property 'home' does not exist on type 'object'.",
+    "lib/index.js | TS2339 | Property 'lock' does not exist on type 'object'.",
+    "lib/index.js | TS2339 | Property 'resolveCodexCredential' does not exist on type 'object'.",
+    "lib/index.js | TS2339 | Property 'sessions' does not exist on type '{ config: { v: number; providers: any[]; settings: { refreshOnOpen: boolean; timeoutMs: number; }; }; results: {}; formOpen: boolean; pickTemplate: boolean; editingId: string; presetOrigin: string; form: { ...; }; ... 7 more ...; v2: boolean; }'.",
+    "lib/index.js | TS2339 | Property 'writeResults' does not exist on type 'object'.",
+    "lib/index.js | TS2353 | Object literal may only specify known properties, and 'resolveCodexCredential' does not exist in type '{ defaultTimeoutMs?: number; fetchImpl?: (input: string | Request | URL, init?: RequestInit) => Promise<Response>; now?: () => number; }'.",
+    "lib/query.js | TS2339 | Property 'fetchImpl' does not exist on type 'object'.",
+    "lib/query.js | TS2339 | Property 'limit' does not exist on type 'object'.",
+    "lib/query.js | TS2339 | Property 'now' does not exist on type 'object'.",
+    "lib/query.js | TS2339 | Property 'resolveCodexCredential' does not exist on type '{ defaultTimeoutMs?: number; fetchImpl?: (input: string | Request | URL, init?: RequestInit) => Promise<Response>; now?: () => number; }'.",
+    "lib/query.js | TS2339 | Property 'signal' does not exist on type 'object'.",
+    "lib/query.js | TS2339 | Property 'timeoutMs' does not exist on type 'object'.",
+    "lib/query.js | TS2339 | Property 'totalTimeoutMs' does not exist on type 'object'.",
+    "lib/view.js | TS2345 | Argument of type '{ type: string; submit: string; submitLabel: any; children: any; } | { type: string; text: any; style: { size: string; color: string; }; }' is not assignable to parameter of type '{ type: string; text: any; style: { size: string; weight: string; }; items?: undefined; } | { text?: undefined; style?: undefined; type: string; items: any; }'.",
+    "lib/view.js | TS2353 | Object literal may only specify known properties, and 'tone' does not exist in type '{ items?: undefined; type: string; text: any; style: { size: string; weight: string; color: string; }; }'.",
+    "lib/view.js | TS2739 | Type '{ columns: string; }' is missing the following properties from type '{ size: string; weight: string; color: string; }': size, weight, color",
+    "lib/view.js | TS2739 | Type '{ size: string; }' is missing the following properties from type '{ size: string; weight: string; color: string; }': weight, color",
+    "lib/view.js | TS2740 | Type '{ $: string; }' is missing the following properties from type '{ label: any; icon: string; action: string; }[]': length, pop, push, concat, and 29 more.",
+    "lib/view.js | TS2740 | Type '{ $: string; }' is missing the following properties from type '{ title: { $: string; }; }[]': length, pop, push, concat, and 29 more.",
+    "lib/view.js | TS2741 | Property 'color' is missing in type '{ size: string; weight: string; }' but required in type '{ size: string; weight: string; color: string; }'.",
+    "lib/view.js | TS2741 | Property 'items' is missing in type '{ type: string; tone: string; text: any; }' but required in type '{ type: string; items: { label: any; icon: string; action: string; }[]; }'.",
+    "lib/view.js | TS2741 | Property 'weight' is missing in type '{ size: string; color: string; }' but required in type '{ size: string; weight: string; }'."
+  ]
+}
