@@ -3346,6 +3346,54 @@ test('多面板（不同 scope）保存后都会收到新的 data', async (t) =>
   store.dispose()
 })
 
+test('多面板（不同 sessionId）：菜单/删除确认/分页各走各的，一边点添加不清掉另一边的确认（2026-12-01 复审）', async (t) => {
+  const home = await tempHome(t)
+  const providers = Array.from({ length: 9 }, (_, index) => makeProvider({
+    id: `p_multi${String(index).padStart(3, '0')}`,
+    name: `服务${index}`,
+    url: `https://m${index}.example.com/balance`,
+  }))
+  await saveConfig({ v: 1, providers, settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  const { ctx } = fakeHost()
+  const store = apply(ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, { data: { balance: 1 } }) })
+  store.attach({ panel (id, definition) { store.__panel = definition } })
+  await store.ensureReady()
+  const tablet = { sessionId: 'tablet' }
+  const phone = { sessionId: 'phone' }
+  const viewOf = (scope) => JSON.stringify(store.__panel.view(scope, FULL_CAPS))
+
+  // 1) 分页：平板翻到第 2 页，手机还在第 1 页；平板翻回来准备测同一批卡片
+  await store.actions['page-next'](tablet, { locale: 'zh-CN' })
+  assert.ok(viewOf(tablet).includes('第 2/2 页'), '平板应翻到第 2 页')
+  assert.ok(viewOf(phone).includes('第 1/2 页'), '平板翻页不能把手机也翻走')
+  await store.actions['page-prev'](tablet, { locale: 'zh-CN' })
+  assert.ok(viewOf(tablet).includes('第 1/2 页'))
+
+  // 2) 菜单：平板点开第 2 家的菜单，手机视图不该出现菜单项
+  await store.actions['card-menu'](tablet, { locale: 'zh-CN', value: { id: providers[1].id } })
+  assert.ok(viewOf(tablet).includes('card-edit'), '平板应展开菜单')
+  assert.ok(!viewOf(phone).includes('card-edit'), '平板的菜单不该画到手机上')
+
+  // 3) 删除确认：手机对第 1 家点删除，确认态只在手机里
+  await store.actions['card-menu'](phone, { locale: 'zh-CN', value: { id: providers[0].id } })
+  await store.actions['card-delete'](phone, { locale: 'zh-CN', value: { id: providers[0].id } })
+  assert.ok(viewOf(phone).includes('card-delete-confirm'), '手机应看到删除确认')
+  assert.ok(!viewOf(tablet).includes('card-delete-confirm'), '手机的删除确认不该画到平板上')
+
+  // 4) 平板去点「添加」：旧实现清的是全局 confirmDelete，手机再点确认就静默取消
+  await store.actions.add(tablet, { locale: 'zh-CN' })
+  assert.ok(viewOf(phone).includes('card-delete-confirm'), '平板开表单不能把手机的删除确认清掉')
+
+  // 5) 手机确认：按自己会话里的确认态删掉第 1 家
+  const effects = await store.actions['card-delete-confirm'](phone, { locale: 'zh-CN', value: { id: providers[0].id } })
+  assert.equal(effects.at(-1).text, '已删除')
+  const saved = await loadConfig(configPath(home))
+  assert.equal(saved.providers.length, 8)
+  store.dispose()
+})
+
+
+
 test('后台/手动刷新取号：后发起的刷新结果不会被更早的慢刷新覆盖', async (t) => {
   const home = await tempHome(t)
   const provider = makeProvider({ url: 'https://slow.example.com/balance', preset: 'custom' })
@@ -3371,6 +3419,58 @@ test('后台/手动刷新取号：后发起的刷新结果不会被更早的慢�
   releaseSlow(response(200, { data: { balance: 111 } }))
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(store.state.results[provider.id].balance, 222)
+  cancel()
+  store.dispose()
+})
+
+test('刷新不重复广播：手动刷新只推「开始 + 完成」两帧（2026-12-01 复审）', async (t) => {
+  const home = await tempHome(t)
+  const provider = makeProvider({ url: 'https://one.example.com/balance', preset: 'custom' })
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: false, timeoutMs: 12000 } }, configPath(home))
+  const { ctx, regs } = fakeHost()
+  const store = apply(ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, { data: { balance: 7 } }) })
+  await store.ensureReady()
+  const seen = []
+  const cancel = regs.panel.data({}, (data) => seen.push(data), FULL_CAPS)
+  // 订阅时那一帧（以及 ensureReady 的异步补发）先落定，再从零数
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  seen.length = 0
+  const handler = store.actions.refresh({}, { locale: 'zh-CN' })
+  await handler.result(new AbortController().signal)
+  // 旧实现：开始 1 帧 + updateView 1 帧 + 紧跟的 broadcastPanels 1 帧 = 3 帧
+  assert.equal(seen.length, 2, '一次手动刷新只该推开始与完成两帧')
+  assert.equal(seen.at(-1).cards.length, 1)
+  assert.equal(store.state.results[provider.id].balance, 7)
+  cancel()
+  store.dispose()
+})
+
+test('刷新不重复广播：后台轮次成功也不再补发 finally 那一帧（2026-12-01 复审）', async (t) => {
+  const home = await tempHome(t)
+  const provider = makeProvider({ url: 'https://bg.example.com/balance', preset: 'custom' })
+  await saveConfig({ v: 1, providers: [provider], settings: { refreshOnOpen: true, timeoutMs: 12000 } }, configPath(home))
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  let fetchStarted = false
+  const { ctx, regs } = fakeHost()
+  const store = apply(ctx, {
+    home,
+    now: () => FIXED_NOW,
+    fetchImpl: async () => {
+      fetchStarted = true
+      await gate
+      return response(200, { data: { balance: 7 } })
+    },
+  })
+  const seen = []
+  const cancel = regs.panel.data({}, (data) => seen.push(data), FULL_CAPS)
+  // 等后台轮次真的开始（开始帧已经推过）再清零，只数结果回来之后的那一帧
+  await waitFor(() => fetchStarted)
+  seen.length = 0
+  release()
+  await waitFor(() => store.state.results[provider.id] && store.state.results[provider.id].balance === 7)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(seen.length, 1, '后台成功只该推完成那一帧（updateView），finally 不再补')
   cancel()
   store.dispose()
 })

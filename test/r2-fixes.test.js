@@ -83,7 +83,9 @@ test('N1: 配置在本进程启动后被改坏，保存拒绝写入而不是拿�
   await store.actions['choose-template']({}, { value: { preset: 'deepseek' } })
   const effects = await store.actions.save({}, event({ 'data.form.name': '新服务', 'data.form.secret': 'sk-new' }))
   const toast = Array.isArray(effects) ? effects.at(-1) : effects
-  assert.match(String(toast.text), /保存失败/)
+  // 2026-12-01：save 失败现在会带出真实原因（锁被占 / 配置被改坏 / 运行期消失），
+  // 以前统一成「保存失败，检查主机存储」，处理方式完全不同却给同一句话。
+  assert.match(String(toast.text), /不是合法 JSON|另一个实例|消失了|保存失败/)
   assert.equal(await fs.readFile(configPath(home), 'utf8'), broken, '读坏的配置不能被空配置覆盖')
 })
 
@@ -100,7 +102,9 @@ test('N1: 配置读坏时删除同样拒绝，不会把别的服务一起冲掉'
   await store.actions['card-delete']({}, { value: { id: a.id } })
   const effects = await store.actions['card-delete-confirm']({}, { value: { id: a.id } })
   const toast = Array.isArray(effects) ? effects.at(-1) : effects
-  assert.match(String(toast.text), /保存失败/)
+  // 2026-12-01：save 失败现在会带出真实原因（锁被占 / 配置被改坏 / 运行期消失），
+  // 以前统一成「保存失败，检查主机存储」，处理方式完全不同却给同一句话。
+  assert.match(String(toast.text), /不是合法 JSON|另一个实例|消失了|保存失败/)
   assert.equal(await fs.readFile(configPath(home), 'utf8'), broken)
 })
 
@@ -195,7 +199,9 @@ test('锁: 持有者是活进程时绝不接管，保存超时报错而不是丢
   const started = Date.now()
   const effects = await store.actions.save({}, event({ 'data.form.name': '不该写进去', 'data.form.secret': 'sk-x' }))
   const toast = Array.isArray(effects) ? effects.at(-1) : effects
-  assert.match(String(toast.text), /保存失败/)
+  // 2026-12-01：save 失败现在会带出真实原因（锁被占 / 配置被改坏 / 运行期消失），
+  // 以前统一成「保存失败，检查主机存储」，处理方式完全不同却给同一句话。
+  assert.match(String(toast.text), /不是合法 JSON|另一个实例|消失了|保存失败/)
   assert.ok(Date.now() - started < 3000)
   const saved = await loadConfig(configPath(home))
   assert.deepEqual(saved.providers.map((provider) => provider.name), ['A'], '活锁期间不能写盘')

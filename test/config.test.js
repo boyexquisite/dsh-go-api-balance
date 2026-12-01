@@ -899,3 +899,15 @@ test('请求头值只接受可打印 ASCII：中文/emoji 提前拒绝，Basic/q
   const query = validateProvider(validDraft({ authType: 'query', secret: 'sk-中文' }))
   assert.equal(query.ok, true, JSON.stringify(query.errors))
 })
+
+test('tokenPrefix：提交空串表示「不要前缀」，只有字段缺失才用默认 Bearer', () => {
+  const blank = validateProvider(validDraft({ tokenPrefix: '', secret: 'sk-x' }), {})
+  assert.equal(blank.ok, true, JSON.stringify(blank.errors))
+  assert.equal(blank.provider.tokenPrefix, '', '自建站要裸 Authorization 时必须能存空前缀')
+
+  const missing = validDraft({ secret: 'sk-x' })
+  delete missing.tokenPrefix
+  const fallback = validateProvider(missing, {})
+  assert.equal(fallback.ok, true, JSON.stringify(fallback.errors))
+  assert.equal(fallback.provider.tokenPrefix, 'Bearer ', '字段没提交才用默认值')
+})

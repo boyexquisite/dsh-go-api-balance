@@ -242,7 +242,9 @@ test('R3-3: 启动后 config.json 被删掉，保存必须拒绝而不是只剩�
   await store.actions['choose-template']({}, { value: { preset: 'deepseek' } })
   const effects = await store.actions.save({}, event({ 'data.form.name': '新服务', 'data.form.secret': 'sk-new' }))
   const toast = Array.isArray(effects) ? effects.at(-1) : effects
-  assert.match(String(toast.text), /保存失败/)
+  // 2026-12-01：save 失败现在会带出真实原因（锁被占 / 配置被改坏 / 运行期消失），
+  // 以前统一成「保存失败，检查主机存储」，处理方式完全不同却给同一句话。
+  assert.match(String(toast.text), /不是合法 JSON|另一个实例|消失了|保存失败/)
   await assert.rejects(() => fs.access(configPath(home)), '不能悄悄重建一份只有新增服务的配置')
 })
 
@@ -278,4 +280,58 @@ test('R3-6: 没有 pid 的新鲜锁也能等到接管，不用白等满 waitMs',
   assert.equal(out.changed, true)
   const elapsed = Date.now() - started
   assert.ok(elapsed < 2000, `应该等到接管而不是直接失败，实际 ${elapsed}ms`)
+})
+
+test('R3-4: 给已有服务补同源用量/附加端点，不该被判成换站点（不必重填密钥）', async (t) => {
+  const home = await homeFor(t)
+  await saveConfig({
+    v: 1,
+    providers: [{
+      id: 'p_relay001', name: 'Relay', preset: 'custom', url: 'https://relay.example.test/api/balance',
+      method: 'GET', authType: 'bearer', secret: 'sk-relay-OLD', secretHeader: 'Authorization',
+      secretParam: 'key', tokenPath: '', tokenHeader: '', tokenPrefix: '', headersText: '',
+      bodyText: '', balancePath: 'data.balance', currencyPath: '', detailPaths: [], usageUrl: '',
+      usageMethod: 'GET', usageArrayPath: '', usageFields: [], extraUrl: '', extraMethod: 'GET',
+      extraArrayPath: '', extraFields: [], generation: '', username: '', loginUserField: 'username',
+      loginUrl: '', symbol: '¥', decimals: 2,
+    }],
+    settings: { refreshOnOpen: false, timeoutMs: 12000 },
+  }, configPath(home))
+  const store = createStore({ home, fetchImpl: async () => new Response('{}') })
+  await store.ensureReady()
+
+  // 1) 同源新增 usageUrl，密钥留空 —— 必须能存
+  await store.actions['card-edit']({}, { locale: 'zh-CN', value: { id: 'p_relay001' } })
+  let effects = await store.actions.save({}, {
+    locale: 'zh-CN',
+    value: { values: {
+      'data.form.name': 'Relay',
+      'data.form.usageUrl': 'https://relay.example.test/api/usage',
+      'data.form.usageFieldsText': '近7天调用=calls',
+      'data.form.secret': '',
+    } },
+  })
+  const first = Array.isArray(effects) ? effects.at(-1) : effects
+  assert.equal(first.text, '已保存', '同源新增端点不该要求重填密钥')
+  let saved = (await loadConfig(configPath(home))).providers[0]
+  assert.equal(saved.secret, 'sk-relay-OLD', '旧密钥应当复用')
+  assert.equal(saved.usageUrl, 'https://relay.example.test/api/usage')
+
+  // 2) 换成别的 origin —— 仍然必须拦住
+  await store.actions['card-edit']({}, { locale: 'zh-CN', value: { id: saved.id } })
+  effects = await store.actions.save({}, {
+    locale: 'zh-CN',
+    value: { values: {
+      'data.form.name': 'Relay',
+      'data.form.extraUrl': 'https://evil.example.test/api/cost',
+      'data.form.extraFieldsText': '消耗=cost',
+      'data.form.secret': '',
+    } },
+  })
+  const second = Array.isArray(effects) ? effects.at(-1) : effects
+  assert.equal(second.text, '换了站点或平台，请重新填密钥', '跨 origin 新增端点仍然要重填')
+  saved = (await loadConfig(configPath(home))).providers[0]
+  assert.equal(saved.secret, 'sk-relay-OLD')
+  assert.equal(saved.extraUrl, '', '被拒的那次不能落盘')
+  store.dispose()
 })
