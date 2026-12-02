@@ -2,6 +2,15 @@
 
 ## 0.8.6（未发布）
 
+- 修复（P1）：配置锁的身份换成 `dev:ino + birthtime`（`lockIdOf`）。inode 号会被内核
+  复用，只比 dev:ino 时，接管一把已死的锁、写前复核、释放自己的锁，都可能作用在别人的
+  活锁上（互斥破了就是两个实例同时写配置、旧快照覆盖新数据）。心跳 `utimes` 不改
+  birthtime，所以活锁不会被误判成陈旧锁。
+- 保障：新增 `scripts/check-ino.mjs` 并挂进 `pretest`；`.ino` 比对不带 birthtime/ctime
+  又没写 `ino-ok:` 理由时 `npm test` 直接失败。
+
+## 0.8.6（未发布）
+
 
 - 修复（P2）：卡片菜单 / 删除确认 / 页码改成按面板会话各存一份。`menuId`、`confirmDelete`、
   `page` 原来是全局 state，手机+平板同时开面板时，A 点「添加/编辑」会把 B 的「删除→确认」

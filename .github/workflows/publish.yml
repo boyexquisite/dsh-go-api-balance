@@ -25,10 +25,10 @@ jobs:
     # 2026-11-16 体检：NPM_TOKEN 不再放 job 级 env（npm test 等步骤也能读到），
     # 只给真正需要它的 publish / notice 两步（与 dsh-go-token-usage 同口径）。
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '24.x'
           registry-url: 'https://registry.npmjs.org'
