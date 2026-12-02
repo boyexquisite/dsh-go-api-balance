@@ -3702,9 +3702,12 @@ test('删除服务会中止在途刷新，不再请求被删服务的地址', as
   const store = apply(ctx, {
     home,
     now: () => FIXED_NOW,
+    // 250ms 而不是 80ms：这个用例要在「第 4 个请求发出去之前」把删除做完，删除本身要
+    // 读配置、走文件锁、写配置。CI 上偶尔一次 80ms 不够（2026-12-02 22.x 抖红过一次），
+    // 加宽的是给删除动作的窗口，断言仍然是「被删服务的地址一次都不能被请求」。
     fetchImpl: (url) => {
       calls.push(url)
-      return new Promise((resolve) => setTimeout(() => resolve(response(200, { data: { quota: 1 } })), 80))
+      return new Promise((resolve) => setTimeout(() => resolve(response(200, { data: { quota: 1 } })), 250))
     },
   })
   await store.ensureReady()
@@ -3714,7 +3717,7 @@ test('删除服务会中止在途刷新，不再请求被删服务的地址', as
   await store.actions['card-delete']({}, { locale: 'zh-CN', value: { id: providers[4].id } })
   await store.actions['card-delete-confirm']({}, { locale: 'zh-CN', value: { id: providers[4].id } })
   await promise
-  await new Promise((resolve) => setTimeout(resolve, 250))
+  await new Promise((resolve) => setTimeout(resolve, 400))
   assert.equal(calls.some((url) => url.includes('e.example.com')), false, `仍在请求已删除服务：${calls.join(',')}`)
   store.dispose()
 })
@@ -3804,7 +3807,7 @@ test('保存时后台刷新在途只补一轮，不重复刷', async (t) => {
     now: () => FIXED_NOW,
     fetchImpl: async () => {
       calls += 1
-      await new Promise((resolve) => setTimeout(resolve, 80))
+      await new Promise((resolve) => setTimeout(resolve, 250)) // 同上：给保存动作留够窗口
       return response(200, { data: { q: 1 } })
     },
   })
@@ -3813,7 +3816,7 @@ test('保存时后台刷新在途只补一轮，不重复刷', async (t) => {
   await waitFor(() => calls === 1)
   await store.actions['card-edit']({}, { locale: 'zh-CN', value: { id: provider.id } })
   await store.actions.save({}, { locale: 'zh-CN', value: { values: { 'data.form.name': '改名', 'data.form.secret': '' } } })
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await new Promise((resolve) => setTimeout(resolve, 900))
   assert.equal(calls, 2, `保存后应只有一轮补刷，实际 ${calls} 次请求`)
   cancel()
   store.dispose()
@@ -3837,7 +3840,7 @@ test('删除服务中止在途手动刷新后，会给剩余服务补一轮', as
     now: () => FIXED_NOW,
     fetchImpl: async (url) => {
       calls.push(url)
-      await new Promise((resolve) => setTimeout(resolve, 80))
+      await new Promise((resolve) => setTimeout(resolve, 250)) // 同上：删除要赶在第 2 个请求之前
       return response(200, { data: { q: 1 } })
     },
   })
@@ -3848,7 +3851,7 @@ test('删除服务中止在途手动刷新后，会给剩余服务补一轮', as
   await store.actions['card-delete']({}, { locale: 'zh-CN', value: { id: providers[1].id } })
   await store.actions['card-delete-confirm']({}, { locale: 'zh-CN', value: { id: providers[1].id } })
   await promise
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await new Promise((resolve) => setTimeout(resolve, 800))
   assert.ok(calls.filter((url) => url.includes('one.example.com')).length >= 2, `剩余服务没补刷：${calls.join(',')}`)
   store.dispose()
 })
