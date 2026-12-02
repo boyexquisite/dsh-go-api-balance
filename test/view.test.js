@@ -1480,7 +1480,7 @@ test('actions: card-delete 出确认、card-delete-cancel/confirm 分别取消/�
   assert.equal(store.state.menuId, provider.id)
   effects = await store.actions['card-delete']({}, { locale: 'zh-CN', value: { id: provider.id } })
   assert.equal(effectTypes(effects).includes('refresh'), true)
-  assert.deepEqual(store.state.confirmDelete, { id: provider.id })
+  assert.deepEqual(store.state.confirmDelete, { id: provider.id, generation: '' })
   assert.equal(store.state.menuId, '', '删除确认时收起菜单')
   const confirmView = store.panelView(FULL_CAPS)
   const confirmList = nodesOfType(confirmView, 'list').at(-1)
