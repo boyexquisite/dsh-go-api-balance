@@ -116,3 +116,31 @@ test('R4: generation 没变时照常删除', async (t) => {
   assert.equal(store.state.config.providers.length, 0)
   assert.equal((await loadConfig(configPath(home))).providers.length, 0)
 })
+
+
+test('R4: 老配置（没有 generation）在别处被改过后，旧确认删不掉', async (t) => {
+  const home = await tempHome(t)
+  const provider = providerOf({ generation: '' })
+  await saveConfig(seedConfig([provider]), configPath(home))
+  const { ctx } = fakeHost()
+  const store = apply(ctx, {
+    home,
+    now: () => Date.now(),
+    fetchImpl: async () => response(200, { data: { balance: 1 } }),
+  })
+  await store.ensureReady()
+
+  await store.actions['card-delete']({}, { locale: 'zh-CN', value: { id: provider.id } })
+  assert.deepEqual(store.state.confirmDelete, { id: provider.id, generation: '' })
+
+  const disk = await loadConfig(configPath(home))
+  await saveConfig({
+    ...disk,
+    providers: disk.providers.map((item) => (item.id === provider.id ? { ...item, generation: 'g2' } : item)),
+  }, configPath(home))
+
+  await store.actions['card-delete-confirm']({}, { locale: 'zh-CN', value: { id: provider.id } })
+  const saved = await loadConfig(configPath(home))
+  assert.equal(saved.providers.length, 1, '老配置的旧确认把别处新版本删掉了')
+  assert.equal(saved.providers[0].generation, 'g2')
+})
