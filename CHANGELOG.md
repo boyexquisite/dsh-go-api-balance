@@ -8,6 +8,12 @@
   birthtime，所以活锁不会被误判成陈旧锁。
 - 保障：新增 `scripts/check-ino.mjs` 并挂进 `pretest`；`.ino` 比对不带 birthtime/ctime
   又没写 `ino-ok:` 理由时 `npm test` 直接失败。
+- 新增：`balancePath` 支持从**响应头**取余额（`@header:x-openkodo-credits-remaining-micros`）。
+  OpenKodo 这类站点的余额只在响应头里，`/api/auth/me` 只认浏览器 cookie、API key 打不进去，
+  以前只能取 JSON 体，这家的余额就接不进来。头模式下不解析 body（SSE、空体、非 JSON 都行），
+  取到的值照常走 `divisor` 换算，`balanceOptional` 仍管「缺这个头算不算错」。副作用是拿余额
+  得真发一个最小请求（`max_tokens: 1`）。明细和用量还是 JSON 路径，写 `@header:` 会被校验挡住；
+  `rawRequest` 的返回结构多了 `headers`（只在取数时用，不进结果缓存，避免 `set-cookie` 落盘）。
 
 ## 0.8.6（未发布）
 

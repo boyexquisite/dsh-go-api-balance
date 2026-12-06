@@ -6,7 +6,7 @@
 - 8 类模板：DeepSeek、new-api / one-api 中转、OpenRouter、AIHubMix、OpenAI / Claude 花费、Codex 订阅、OpenCode Go / Command Code、自定义。
 - 鉴权：Bearer、自定义请求头、Query、Cookie、Basic、登录换 token。
 - 自填凭证只存本机 `config.json`（0600）；Codex 复用 DSH 凭据库，不复制令牌。HTTPS only（本机 localhost 例外），跨域跳转拦截；零依赖、无遥测、无后台轮询。
-- 字段路径：`data.quota`、`balance_infos[0].total_balance`、`a + b`、`a - b`。
+- 字段路径：`data.quota`、`balance_infos[0].total_balance`、`a + b`、`a - b`；余额也可以写成 `@header:x-xxx` 从响应头取（有的站余额只在头上。头模式不解析 body，明细和用量仍是 JSON 路径）。
 
 ## 安装
 
