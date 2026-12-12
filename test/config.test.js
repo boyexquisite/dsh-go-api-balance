@@ -20,6 +20,8 @@ import {
   saveResults,
   validateProvider,
 } from '../lib/config.js'
+// 只为了钉住「两份 normalizeDecimals 不合并」：这里显式对照 format.js 那份
+import { normalizeDecimals as formatNormalizeDecimals } from '../lib/format.js'
 
 async function tempHome (t) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-balance-'))
@@ -910,4 +912,34 @@ test('tokenPrefix：提交空串表示「不要前缀」，只有字段缺失才
   const fallback = validateProvider(missing, {})
   assert.equal(fallback.ok, true, JSON.stringify(fallback.errors))
   assert.equal(fallback.provider.tokenPrefix, 'Bearer ', '字段没提交才用默认值')
+})
+
+test('decimals 两层口径：config 取整/报错，format 只收 0–4 整数（别合并）', () => {
+  // 这两份 normalizeDecimals 同名不同义，是故意的：合并会改保存行为。
+  // 这里把各自的边界钉住，任何人想「顺手统一」都会被这条用例拦住。
+  const configDecimals = (value) => {
+    const draft = validDraft({ decimals: value })
+    const out = validateProvider(draft, { existing: null, allowSecretReuse: true })
+    return out.ok ? out.provider.decimals : 'error'
+  }
+  // 保存路径：小数取整、越界报错、null 当没填、非数字报错
+  assert.equal(configDecimals(3.7), 4)
+  assert.equal(configDecimals(0.4), 0)
+  assert.equal(configDecimals(4.4), 4)
+  assert.equal(configDecimals(4.9), 'error')
+  assert.equal(configDecimals(-0.6), 'error')
+  assert.equal(configDecimals(null), 2)
+  assert.equal(configDecimals('2'), 2)
+  // 展示路径：只认 0–4 的整数，其余回落 fallback
+  assert.equal(formatNormalizeDecimals(3.7), 2)
+  assert.equal(formatNormalizeDecimals(0.4), 2)
+  assert.equal(formatNormalizeDecimals(4.4), 2)
+  assert.equal(formatNormalizeDecimals(4.9), 2)
+  assert.equal(formatNormalizeDecimals(4), 4)
+  assert.equal(formatNormalizeDecimals(undefined), 2)
+  assert.equal(formatNormalizeDecimals(true), 1)
+  // 两条路对「正常值」必须一致，否则显示和保存会互相打架
+  for (const value of [0, 1, 2, 3, 4]) {
+    assert.equal(configDecimals(value), formatNormalizeDecimals(value))
+  }
 })

@@ -153,8 +153,18 @@ try {
   fail('CHANGELOG.md is missing; add a "## <version>" section before releasing')
 }
 const changelogLines = changelog.split(/\r?\n/)
-const heading = changelogLines.findIndex((line) => line.trim() === `## ${version}`)
-if (heading === -1) fail(`CHANGELOG.md has no "## ${version}" section; add it before releasing`)
+// 版本标题允许带括号后缀：本仓的未发布小节就写成 `## 0.8.6（未发布）`、
+// `## 0.8.5（源码开发版，未发布 npm）`。只放宽「版本号之后紧跟括号说明」这一种，
+// 版本号本身仍要求整段精确相等（`## 1.2.30` 不会被当成 1.2.3，`## 1.2.3 hotfix` 也不认）。
+function headingVersion (line) {
+  const match = /^##[ \t]+([^\s（(]+)[ \t]*?(?:[（(][^）)]*[）)])?[ \t]*$/.exec(line)
+  return match === null ? null : match[1]
+}
+const heading = changelogLines.findIndex((line) => headingVersion(line) === version)
+if (heading === -1) {
+  fail(`CHANGELOG.md has no "## ${version}" section; add it before releasing `
+    + '(a "（未发布）"-style suffix after the version is allowed)')
+}
 let sectionEnd = changelogLines.length
 for (let i = heading + 1; i < changelogLines.length; i += 1) {
   if (/^##\s/.test(changelogLines[i])) { sectionEnd = i; break }

@@ -39,13 +39,22 @@ function marked(lines, index) {
   return false
 }
 
+// 体检本身必须先可信：扫到 0 个文件（目录改名、发布包里只剩 .mjs、从错的 cwd 跑）
+// 不能当成「每个 .ino 都有说法」——那等于什么都没查就报绿。
+if (dirs.length === 0) {
+  console.error(`inode 体检失败：${root} 下既没有 lib/ 也没有 bin/，没东西可查。`)
+  process.exit(1)
+}
+
 let problems = 0
+let scanned = 0
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
   .filter((file) => file.endsWith('.js'))
 
 for (const dir of dirs) {
   for (const file of walk(path.join(root, dir))) {
+    scanned += 1
     const lines = fs.readFileSync(file, 'utf8').split('\n')
     lines.forEach((line, i) => {
       if (!/\.ino\b/.test(line)) return
@@ -57,8 +66,13 @@ for (const dir of dirs) {
   }
 }
 
+if (scanned === 0) {
+  console.error(`inode 体检失败：${dirs.join(' / ')} 里一个 .js 都没扫到，没东西可查。`)
+  process.exit(1)
+}
+
 if (problems > 0) {
   console.error(`\n${problems} 处裸 inode 比对。inode 号会被复用，见 scripts/check-ino.mjs 文件头的说明。`)
   process.exit(1)
 }
-console.log('inode 身份体检：OK（每个 .ino 都有复合身份或 ino-ok 说明）')
+console.log(`inode 身份体检：OK（扫了 ${scanned} 个文件，每个 .ino 都有复合身份或 ino-ok 说明）`)

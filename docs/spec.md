@@ -525,7 +525,7 @@ export function presetOptions() // → [{ label, value }] 给 UI 选项（含 cu
 ### 19.1 core：引擎能力
 
 1. **URL 占位符**（provider.url 与 usageUrl 都替换）：`{now}`、`{today}`、`{7d}`、`{month_start}`（本地时区 epoch 秒）；`{now_iso}`、`{today_iso}`、`{7d_iso}`、`{month_start_iso}`（RFC3339 UTC，如 `2026-11-01T00:00:00Z`）。本地时区用运行主机时区。
-2. **嵌套数组求和**：内部 `sumWithBudget(obj, path)` 支持 `[]` 通配：`data[].results[].amount.value`，对命中的数值（含数字字符串）求和；对外统一走 `evalExpression`（单路径时等价）。`usageFields` 一律用 evalExpression 取值。
+2. **嵌套数组求和**：内部 `sumPartsWithBudget(obj, parts)`（解析后的路径，见 `parseSumPath`）支持 `[]` 通配：`data[].results[].amount.value`，对命中的数值（含数字字符串）求和；对外统一走 `evalExpression`（单路径时等价）。`usageFields` 一律用 evalExpression 取值。路径解析结果按原文缓存（`cachedParse`，纯函数、数组冻结），一次刷新里同一批路径不再反复解析。
 3. **同响应取用量**：`usageFields` 非空且 `usageUrl` 为空 → 直接从余额那次响应解析 usage（不额外请求）。`usageArrayPath` 为空时先对整份 JSON 用 evalExpression，取不到再回退旧版「自动找数组」逐项求和；非空时若解析为数组则逐项求和、对象则单对象取值。
 4. **只用量的服务**：允许 `balancePath` 为空（必须至少 1 个 usageFields）：只发一次 `provider.url` 请求（鉴权照常），`Result.ok=true`、`balance=null`，usage 照常。
 5. **可空余额**：Provider 新增 `balanceOptional: boolean`（默认 false）；`true` 时 `balancePath` 解析为 null 不视为失败（ok=true、balance=null），供 OpenRouter「未设限额」用。
@@ -618,6 +618,7 @@ export function presetOptions() // → [{ label, value }] 给 UI 选项（含 cu
 - 表达式支持**数字常量**：`100 - usage.rolling.percent`、`cap - used` 这类写法可直接作为余额/用量/明细路径；单段仍必须是普通路径。
 - `detailPaths` 支持 `kind`（`money`/`count`/`text`/`date`）并在 Result 里透传；`date` 的明细值可以是 epoch 秒/毫秒或 ISO 字符串（如 `resetsAt`），展示为 `YYYY-MM-DD`。
 - `%` 符号后置：`formatAmount({symbol:'%'}, 48)` → `48%`，便于展示订阅窗口百分比。
+- 舍入到零的值不带负号：`-0.001` 按 `decimals=2` 显示 `0` 而不是 `-0`；百分比在负方向补对称哨兵——`100 - used_percent` 在超额 0.04% 时是 `>-0.1`（正方向对应 `<0.1`），不会显示成 `-0%`。
 
 ### 22.2 新预设
 

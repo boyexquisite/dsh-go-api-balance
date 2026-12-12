@@ -8,15 +8,22 @@
   birthtime，所以活锁不会被误判成陈旧锁。
 - 保障：新增 `scripts/check-ino.mjs` 并挂进 `pretest`；`.ino` 比对不带 birthtime/ctime
   又没写 `ino-ok:` 理由时 `npm test` 直接失败。
+
+- 修复：舍入到零的负值不再显示成 `-0` / `-0%`（`100 - used_percent` 超额一点点时就是 -0.04），
+  负方向补对称哨兵 `>-0.1`，与正方向 `<0.1` 同口径。
+- 内部：同一条规则只留一份实现——四个 URL 字段共用一套校验阶梯、三张字段表共用行校验与收口、
+  保存分支按**正向名单**选模板（未知模板落 custom 草稿，不被当成简单模板）、用量取数只留一份；
+  表达式每个操作数只解析一次，字段路径解析结果按原文缓存（纯函数、数组冻结只读）。
+- 保障：`pretest` 的两道门不许静默报绿。`refcheck` 固定 `--pretty false`，遇到「诊断解析不出 /
+  退出码非零却零诊断 / 无位置诊断（TS18003）」直接 FAIL；`check-ino` 扫到 0 个文件也 FAIL。
+- 测试：523 项全绿（新增 `test/audit-invariants.test.js` 属性回归、`test/save-branches.test.js`
+  保存分支边界与「目标已被删」时不吃掉用户新动作、`test/script-guards.test.js` 门禁自检）。
 - 新增：`balancePath` 支持从**响应头**取余额（`@header:x-openkodo-credits-remaining-micros`）。
   OpenKodo 这类站点的余额只在响应头里，`/api/auth/me` 只认浏览器 cookie、API key 打不进去，
   以前只能取 JSON 体，这家的余额就接不进来。头模式下不解析 body（SSE、空体、非 JSON 都行），
   取到的值照常走 `divisor` 换算，`balanceOptional` 仍管「缺这个头算不算错」。副作用是拿余额
   得真发一个最小请求（`max_tokens: 1`）。明细和用量还是 JSON 路径，写 `@header:` 会被校验挡住；
   `rawRequest` 的返回结构多了 `headers`（只在取数时用，不进结果缓存，避免 `set-cookie` 落盘）。
-
-## 0.8.6（未发布）
-
 
 - 修复（P2）：卡片菜单 / 删除确认 / 页码改成按面板会话各存一份。`menuId`、`confirmDelete`、
   `page` 原来是全局 state，手机+平板同时开面板时，A 点「添加/编辑」会把 B 的「删除→确认」
@@ -61,7 +68,7 @@
 - 修复：老配置里用量字段没有 `kind`、仅靠 `%` 推断的那一支也按显示精度收口（99.96 → `>99.9`）。
 - 测试 482 项全绿。
 
-## 0.8.5
+## 0.8.5（源码开发版，未发布 npm）
 
 第三轮聚焦审查（登录生命周期 / 分页 / 保存来源判定）后补的 7 处：
 

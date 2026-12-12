@@ -92,6 +92,35 @@ test('release --dry-run：只打印计划，不改文件、不打 tag', (t) => {
   assert.deepEqual(fs.readdirSync(repo).filter((name) => name.endsWith('.tmp')), [])
 })
 
+test('release --dry-run：标题带「（未发布）」后缀也认（本仓的写法）', (t) => {
+  if (!hasGit()) return t.skip('没有 git')
+  for (const changelogSection of ['## 1.2.3（未发布）\n\n- 正在改\n', '## 1.2.3 (unreleased)\n\n- wip\n']) {
+    const { repo } = makeRepo(t, { changelogSection })
+    const out = runRelease(repo, ['1.2.3', '--dry-run'])
+    assert.equal(out.status, 0, out.stderr)
+    assert.match(out.stdout, /CHANGELOG "## 1\.2\.3" present/)
+  }
+})
+
+test('release 预检：版本号仍要精确相等（后缀只放行括号说明）', (t) => {
+  if (!hasGit()) return t.skip('没有 git')
+  // 前缀相同不算命中：1.2.30 / 1.2.3-hotfix 都不能冒充 1.2.3
+  for (const changelogSection of ['## 1.2.30\n\n- x\n', '## 1.2.3 hotfix\n\n- x\n', '## 1.2.3-hotfix\n\n- x\n']) {
+    const { repo } = makeRepo(t, { changelogSection })
+    const out = runRelease(repo, ['1.2.3'])
+    assert.equal(out.status, 1, out.stdout)
+    assert.match(out.stderr, /no "## 1\.2\.3" section/)
+  }
+})
+
+test('release 预检：带后缀的标题但小节是空的，仍然拒绝', (t) => {
+  if (!hasGit()) return t.skip('没有 git')
+  const { repo } = makeRepo(t, { changelogSection: '## 1.2.3（未发布）\n\n' })
+  const out = runRelease(repo, ['1.2.3'])
+  assert.equal(out.status, 1)
+  assert.match(out.stderr, /section "## 1\.2\.3" is empty/)
+})
+
 test('release --dry-run：降级版本被拒绝', (t) => {
   if (!hasGit()) return t.skip('没有 git')
   const { repo } = makeRepo(t, { version: '2.0.0', changelogSection: '## 1.2.3\n\n- x\n' })

@@ -23,20 +23,35 @@ if (!fs.existsSync(tscBin)) {
   process.exit(2)
 }
 
+// `--pretty false` 是硬要求：tsc 在有 TTY / 设了 FORCE_COLOR 时会输出带 ANSI 的
+// `file:row:col - error TSxxxx` 格式，下面的解析器只认 `file(row,col): error ...`。
+// 格式一变就「一条都解析不出来」，而这个脚本的语义是「没解析到 = 没新增」——
+// 于是编译失败反而报绿。同理，没有位置的诊断（TS18003「没找到输入文件」等）也必须当失败：
+// 那说明 include 没匹配到任何文件，本来就等于什么都没检查。
 let raw = ''
+let tscStatus = 0
 try {
-  raw = execFileSync(tscBin, ['-p', 'tsconfig.check.json'], {
+  raw = execFileSync(tscBin, ['-p', 'tsconfig.check.json', '--pretty', 'false'], {
     cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   })
 } catch (err) {
+  // 有类型错误时 tsc 本身返回非零，这里的 stdout 才是诊断正文。
+  if (typeof err.status === 'number') tscStatus = err.status
+  else tscStatus = 1
   raw = `${err.stdout || ''}${err.stderr || ''}`
 }
 
 const LINE = /^(.+?)\((\d+),(\d+)\): (error) (TS\d+): (.+)$/
 const found = new Map() // key -> { file, code, msg, at: [...] }
+const unparsed = [] // 有 error TS 但不是可解析格式的行（无位置的诊断、换过格式的输出）
 for (const line of raw.split('\n')) {
+  const text = line.trim()
+  if (!text.includes('error TS')) continue
   const m = line.match(LINE)
-  if (!m) continue
+  if (!m) {
+    if (unparsed.length < 10) unparsed.push(text)
+    continue
+  }
   const [, file, row, col, , code, msg] = m
   const key = `${file} | ${code} | ${msg}`
   if (!found.has(key)) found.set(key, { file, code, msg, at: [] })
@@ -44,6 +59,22 @@ for (const line of raw.split('\n')) {
 }
 
 const keys = [...found.keys()].sort()
+
+// 体检本身必须先可信：解析不出诊断、或一条都没解析到却退出非零，都不许报绿。
+function failOpen (reason) {
+  console.log(`体检失败：${reason}`)
+  console.log(`tsc 退出码 ${tscStatus}，解析到 ${keys.length} 条诊断。原始输出（前 800 字）：`)
+  console.log(raw.slice(0, 800))
+  console.log('\nFAIL（体检不可信，不能据此判断引用是否完好）')
+  process.exit(1)
+}
+
+if (unparsed.length > 0) {
+  failOpen('有 tsc 诊断的格式解析不了（无位置的诊断，或 tsc 换了输出格式）')
+}
+if (tscStatus !== 0 && keys.length === 0) {
+  failOpen('tsc 退出码非零却一条诊断都解析不到')
+}
 
 if (mode === 'list') {
   for (const k of keys) console.log(`  ${k}  @${found.get(k).at.join(',')}`)
