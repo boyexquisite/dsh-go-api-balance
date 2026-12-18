@@ -241,6 +241,9 @@ test('validateProvider 名称必填且有长度上限', () => {
   expectError(validDraft({ name: '' }), 'name', /请填名称/)
   expectError(validDraft({ name: '   ' }), 'name', /请填名称/)
   expectError(validDraft({ name: '名'.repeat(25) }), 'name', /最多 24/)
+  expectError(validDraft({ name: '主\u2028力' }), 'name', /控制字符/)
+  expectError(validDraft({ name: '主\u202e力' }), 'name', /控制字符/)
+  expectError(validDraft({ symbol: '¥\u0000' }), 'symbol', /控制字符/)
   assert.equal(validateProvider(validDraft({ name: '名'.repeat(24) })).ok, true)
 })
 

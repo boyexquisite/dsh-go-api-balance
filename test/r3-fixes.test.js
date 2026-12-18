@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { configDir, configPath, loadConfig, saveConfig, updateConfig } from '../lib/config.js'
-import { formatUsage } from '../lib/format.js'
+import { formatUsage, sanitizeLabel } from '../lib/format.js'
 import { presetDraft } from '../lib/presets.js'
 import { createStore } from '../lib/index.js'
 import { maskUrlQuery, resolveMaskedUrl } from '../lib/view.js'
@@ -222,6 +222,24 @@ test('R3-2: 打码函数的边界（userinfo、code/jwt/k、解析不了的相�
     { value: 'https://a.test/b?token=T&x=2', unresolved: false },
   )
   assert.equal(resolveMaskedUrl('https://b.test/b?token=***', 'https://a.test/b?token=T').unresolved, true)
+})
+
+test('P3-1: fragment 凭据也打码；按参还原保留原始 + 编码', () => {
+  const fragment = maskUrlQuery('https://api.example.test/b#access_token=SECRET&state=ok')
+  assert.equal(fragment.value.includes('SECRET'), false)
+  assert.match(fragment.value, /access_token=\*\*\*/)
+  assert.match(fragment.value, /state=ok/)
+  assert.match(maskUrlQuery('https://api.example.test/b#token=SECRET').value, /#token=\*\*\*/)
+
+  const original = 'https://x.test/a?token=ab+cd%2Fef&x=1'
+  const masked = maskUrlQuery(original)
+  assert.equal(masked.value, 'https://x.test/a?token=***&x=1')
+  assert.deepEqual(resolveMaskedUrl(masked.value, original), { value: original, unresolved: false })
+})
+
+test('P3-2: 展示标签清洗 C0/C1、U+2028 与双向控制符', () => {
+  assert.equal(sanitizeLabel('a\u0000b\u2028c\u202ed', 64), 'a b c d')
+  assert.equal(sanitizeLabel('近7天   Token\u200b', 5), '近7天 T')
 })
 
 // ---------- R3-3：运行期「文件消失」不能当首次创建 ----------
