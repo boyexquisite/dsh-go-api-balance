@@ -1,0 +1,86 @@
+{
+  "name": "dsh-go-api-balance",
+  "version": "0.8.6",
+  "description": "API balance, usage and subscription quotas for the dsh-go app: a native panel that reads balances from HTTP endpoints and Codex OAuth quota from the host credential store.",
+  "license": "MIT",
+  "author": "miao",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "examples/openkodo-balance-request.json",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh-go",
+    "plugin",
+    "balance",
+    "api-key"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/boyexquisite/dsh-go-api-balance.git"
+  },
+  "homepage": "https://github.com/boyexquisite/dsh-go-api-balance#readme",
+  "bugs": {
+    "url": "https://github.com/boyexquisite/dsh-go-api-balance/issues"
+  },
+  "engines": {
+    "node": ">=22.19",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "scripts": {
+    "pretest": "node scripts/refcheck.mjs && node scripts/check-ino.mjs",
+    "test": "node --test test/*.test.js",
+    "release": "node scripts/release.mjs",
+    "check": "node scripts/refcheck.mjs",
+    "check:update": "node scripts/refcheck.mjs --update"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "API 余额",
+      "en": "API balance"
+    },
+    "icon": "wallet",
+    "contributes": {
+      "panels": [
+        {
+          "id": "balance",
+          "title": {
+            "zh": "API 余额",
+            "en": "API balance"
+          },
+          "icon": "wallet",
+          "placement": [
+            "session.tab",
+            "features",
+            "chat.panel"
+          ]
+        }
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}

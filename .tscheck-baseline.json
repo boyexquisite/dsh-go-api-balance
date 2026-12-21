@@ -1,0 +1,14 @@
+{
+  "generated": "2026-11-30T08:35:52.578Z",
+  "errors": [
+    "lib/view.js | TS2345 | Argument of type '{ type: string; submit: string; submitLabel: any; children: any; } | { type: string; text: any; style: { size: string; color: string; }; }' is not assignable to parameter of type '{ type: string; text: any; style: { size: string; weight: string; }; items?: undefined; } | { text?: undefined; style?: undefined; type: string; items: any; }'.",
+    "lib/view.js | TS2353 | Object literal may only specify known properties, and 'tone' does not exist in type '{ items?: undefined; type: string; text: any; style: { size: string; weight: string; color: string; }; }'.",
+    "lib/view.js | TS2739 | Type '{ columns: string; }' is missing the following properties from type '{ size: string; weight: string; color: string; }': size, weight, color",
+    "lib/view.js | TS2739 | Type '{ size: string; }' is missing the following properties from type '{ size: string; weight: string; color: string; }': weight, color",
+    "lib/view.js | TS2740 | Type '{ $: string; }' is missing the following properties from type '{ label: any; icon: string; action: string; }[]': length, pop, push, concat, and 29 more.",
+    "lib/view.js | TS2740 | Type '{ $: string; }' is missing the following properties from type '{ title: { $: string; }; }[]': length, pop, push, concat, and 29 more.",
+    "lib/view.js | TS2741 | Property 'color' is missing in type '{ size: string; weight: string; }' but required in type '{ size: string; weight: string; color: string; }'.",
+    "lib/view.js | TS2741 | Property 'items' is missing in type '{ type: string; tone: string; text: any; }' but required in type '{ type: string; items: { label: any; icon: string; action: string; }[]; }'.",
+    "lib/view.js | TS2741 | Property 'weight' is missing in type '{ size: string; color: string; }' but required in type '{ size: string; weight: string; }'."
+  ]
+}

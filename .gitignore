@@ -1,0 +1,12 @@
+node_modules/
+npm-debug.log*
+*.tgz
+.DS_Store
+.idea/
+.vscode/
+coverage/
+.agents/
+dist/
+
+# 本地开发锁文件：devDeps 只有类型检查工具链，版本已在 package.json 钉死，不发版也不复现
+package-lock.json
