@@ -2,6 +2,8 @@
 
 > 历史调研（2026-11-13 实现期）：平台字段、上限与协议事实仍有效；`composer.strip`、`maskSecret`、`rawPreview`、`select/selectedId`、`total` 等早期方案已废弃。
 
+> **2026-12-23 补注**：本文所有 `github.com/ccch1mneyyy/dsh-Go` 链接现在都是 404——上游账号已从 GitHub 消失，这些链接留作历史出处记录，点开不会再打开任何页面。快照在 `/opt/miao/assets/backups/dsh-go-20261223/source-mirror`（tag `v2.3.2`），需要按路径查原文时去那里看，别改本文的行号与 hash。
+
 > 给 ui 实现「API 余额」面板用的**事实清单**：字段名、代码形状、上限、出处。
 > 基准：公开仓库 `ccch1mneyyy/dsh-Go`，main @ `efa70c152128dfdc03e17441f3b4848ed41fbffe`（2026-11-13 08:31 +0800）。
 > 本机 `/root/.dsh/skills/dsh-go-plugin/kit/` 的检查器与仓库 `sdk/plugin-kit/` 当前完全一致（`lib/testing.js`、`schema/view.schema.json` 的 md5 相同），所以本机 `check.mjs` 的结论对得上。
