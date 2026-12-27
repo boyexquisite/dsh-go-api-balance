@@ -185,3 +185,11 @@ test('精度边界：十进制半分、负数、正负零和非零小额下溢',
   assert.equal(formatAmount(provider({ divisor: 1e6 }), -Number.MIN_VALUE), '—')
   assert.equal(scaledAmount(provider({ divisor: 1e6 }), 0), 0)
 })
+test('明确标注为计数的整数保留完整次数，数字缩写不掩盖一次调用的差异', () => {
+  for (const locale of ['zh-CN', 'en-US']) {
+    assert.equal(formatUsage({}, { kind: 'count', value: 0 }, locale), '0')
+    assert.equal(formatUsage({}, { kind: 'count', value: 10001 }, locale), '10,001')
+    assert.equal(formatUsage({}, { kind: 'count', value: 100000001 }, locale), '100,000,001')
+    assert.equal(formatUsage({}, { kind: 'count', value: null }, locale), '—')
+  }
+})

@@ -9,7 +9,7 @@ import { PRESET_IDS } from '../lib/constants.js'
 import { getByPath } from '../lib/extract.js'
 import { createStore } from '../lib/index.js'
 import { presetDraft } from '../lib/presets.js'
-import { createState, panelData, panelView, providerForm } from '../lib/view.js'
+import { createState, panelData, panelView, providerForm, servicePages } from '../lib/view.js'
 import { discoverMetrics } from '../lib/discovery.js'
 import { createRunner } from '../lib/query.js'
 
@@ -74,14 +74,21 @@ function stressPages (caps) {
   }
   for (let i = 0; i < 24; i++) {
     state.menuId = state.config.providers[i].id
-    state.page = Math.floor(i / 8)
+    const pages = servicePages(state, caps.locale)
+    state.page = pages.findIndex(page => page.some(item => item.index === i))
     const view = panelView(state, caps)
     verify(view, panelData(state, caps), '24 服务的全部菜单 ' + i)
     const actions = []
     walk(view, (node) => {
       if (['card-refresh', 'card-menu'].includes(node.action?.id)) actions.push(node.action.args.id)
     })
-    assert.deepEqual(actions, state.config.providers.slice(state.page * 8, state.page * 8 + 8).map((p) => p.id))
+    assert.deepEqual(actions, pages[state.page].map(item => item.provider.id))
+    for (const card of view.children.slice(0, actions.length)) {
+      const [header, body] = card.children
+      assert.doesNotMatch(JSON.stringify(header), /289,000|23\.1234|应用 24|App 24/)
+      assert.match(JSON.stringify(body), caps.locale.startsWith('en') ? /App 24 used/ : /应用 24 已用/)
+      assert.match(JSON.stringify(body), /23\.1234/)
+    }
   }
 }
 
@@ -128,7 +135,9 @@ async function adaptivePages (caps) {
   for (const [i, provider] of state.config.providers.entries()) {
     for (const profile of [caps, simple, legacy, { ...legacy, components: [...legacy.components, 'text'] }]) {
       for (const mode of [{}, { privateMode: true }, { compact: true }, { plainCards: true }]) {
-        const current = { ...state, ...mode, menuId: provider.id, page: Math.floor(i / 8) }
+        const current = { ...state, ...mode, menuId: provider.id }
+        current.page = servicePages(current, profile.locale).findIndex(page => page.some(item => item.index === i))
+        assert.ok(current.page >= 0)
         const view = panelView(current, profile)
         const data = panelData(current, profile, { rows: true })
         verify(view, data, '自动识别分组、菜单与隐私 ' + i)

@@ -182,7 +182,8 @@ test('空值不占位置。0、不可用、极小额欠款分别保留，旧版�
   const { visible, data } = checkBindingsAndSize(state)
   assert.match(visible, /不可用/)
   assert.match(visible, /¥0\.00/)
-  assert.doesNotMatch(visible, /0 Token|0 次/)
+  assert.match(visible, /0 Token/)
+  assert.match(visible, /0 次/)
   const detail = checkBindingsAndSize({ ...state, menuId: id }).visible
   assert.match(detail, /0 Token/)
   assert.match(detail, /0 次/)
@@ -271,11 +272,12 @@ test('Ace 通用余额、零消耗、零调用保留真实含义，不给通用�
   }, { name: 'Ace Data Cloud（积分）' })
   const { visible, resolved } = checkBindingsAndSize(state)
   assert.match(visible, /通用余额/)
-  assert.deepEqual(nodes(resolved, 'metric').map(item => item.value), ['15.1534'])
-  assert.doesNotMatch(visible, /近7天|点标题/)
+  assert.deepEqual(nodes(resolved, 'metric').map(item => item.value), ['15.1534', '0 次', '0'])
+  assert.match(visible, /近7天调用/)
+  assert.doesNotMatch(visible, /点标题/)
   const detail = checkBindingsAndSize({ ...state, menuId: id }).visible
-  assert.match(detail, /近7天消耗 +0/)
-  assert.match(detail, /近7天调用 +0 次/)
+  assert.match(detail, /近7天消耗.*?"0"/)
+  assert.match(detail, /近7天调用.*?0 次/)
   assert.doesNotMatch(visible, /积分|¥|\$|部分数据|trend/)
   assert.match(checkBindingsAndSize(state, { ...caps, locale: 'en-US' }).visible, /Global balance/)
   state.results[id].usage[0].value = null
@@ -283,7 +285,7 @@ test('Ace 通用余额、零消耗、零调用保留真实含义，不给通用�
   assert.doesNotMatch(missing.visible, /近7天消耗|—/)
   const oneDetail = checkBindingsAndSize({ ...state, menuId: id }).visible
   assert.doesNotMatch(oneDetail, /近7天消耗/)
-  assert.match(oneDetail, /近7天调用 +0 次/)
+  assert.match(oneDetail, /近7天调用.*?0 次/)
   delete state.results[id].applications
   assert.doesNotMatch(checkBindingsAndSize(state).visible, /积分|通用余额/)
 })
@@ -296,7 +298,7 @@ test('Ace 只在消耗项上绘制可核对的真实七日趋势，不将日期�
     usage: [{ kind: 'count', label: '近7天调用', value: 28 }, { kind: 'amount', label: '近7天消耗', value: 5.6 }],
   })
   const { resolved } = checkBindingsAndSize(state)
-  const [main, spent, requests] = nodes(resolved, 'metric')
+  const [main, requests, spent] = nodes(resolved, 'metric')
   assert.equal(main.value, '65.3783')
   assert.equal(main.label, '剩余积分')
   assert.deepEqual(spent.trend, dailySpend)
@@ -468,7 +470,7 @@ test('紧凑列表、配色与菜单均可切换，不把用户留在不可编�
   assert.deepEqual(store.panelView(caps, phone).children[0], compact)
 })
 
-test('原生预算覆盖 24 家、每个应用独立明细、旧缓存长标签，三页均无遗漏', () => {
+test('24 家大账本按服务分页，标题合起时每个应用的剩余量与已用量仍在卡面', () => {
   const state = createState({ now, displaySettings: true })
   for (let i = 0; i < 24; i++) {
     const service = 'p_' + String(i).padStart(8, '0')
@@ -483,34 +485,33 @@ test('原生预算覆盖 24 家、每个应用独立明细、旧缓存长标签�
   for (const size of [caps, { ...caps, locale: 'en-US' }, foldCaps, { ...foldCaps, locale: 'en-US' },
     { ...caps, components: ['form', 'textField', 'tabs', 'list'] }]) {
     const actual = []
-    for (let page = 0; page < 3; page++) {
+    for (let page = 0; page < 24; page++) {
       state.page = page
-      state.menuId = state.config.providers[page * 8 + 7].id
       const { view, resolved, data } = checkBindingsAndSize(state, size)
       assert.equal(data.cards.length, 24)
       assert.equal(data.rows.length, 24)
-      const ids = view.children.slice(0, 8).map((card) => {
-        const header = card.children[0]
-        const first = nodes(header, 'actions')[0].items[0].action
-        assert.ok(['card-menu', 'card-refresh'].includes(first.id))
-        if (header.type === 'collapsible' && first.id === 'card-menu') {
-          const next = checkBindingsAndSize({ ...state, menuId: first.args.id }, size)
-          const index = state.config.providers.findIndex((provider) => provider.id === first.args.id) % 8
-          const loaded = next.resolved.children[index].children[0]
-          assert.equal(loaded.expanded, true)
-          assert.match(JSON.stringify(loaded), size.locale === 'en-US' ? /523 tokens/ : /523 Token/)
-          assert.deepEqual(nodes(loaded, 'actions')[0].items.map(({ action }) => action.id),
+      const cards = resolved.children.filter(card => card.type === 'stack')
+      assert.ok(cards.length > 0 && cards.length <= 8)
+      for (const card of cards) {
+        const [header, body] = card.children
+        const json = JSON.stringify(body)
+        const action = nodes(header, 'actions')[0].items[0].action
+        assert.ok(['card-menu', 'card-refresh'].includes(action.id))
+        assert.doesNotMatch(JSON.stringify(header), /523|加载完整账目|Load all figures/)
+        if (header.type === 'collapsible') {
+          assert.equal(header.expanded, undefined)
+          assert.deepEqual(nodes(header, 'actions')[0].items.map(i => i.action.id),
             ['card-refresh', 'card-edit', 'card-delete'])
         }
-        return first.args.id
-      })
-      assert.equal(ids.length, 8)
-      actual.push(...ids)
-      const json = JSON.stringify(resolved)
-      assert.match(json, /card-edit/)
-      assert.match(json, /card-delete/)
-      assert.match(json, size.locale === 'en-US' ? /523 tokens/ : /523 Token/)
-      assert.doesNotMatch(json, /chevron_|未显示/)
+        for (let i = 0; i < 24; i++) {
+          const unit = i % 2 ? (size.locale === 'en-US' ? 'tokens' : 'Token') : (size.locale === 'en-US' ? 'pts' : '积分')
+          assert.ok(json.includes((300 + i) + ' ' + unit))
+          assert.ok(json.includes((500 + i) + ' ' + unit))
+        }
+        actual.push(action.args.id)
+      }
+      assert.doesNotMatch(JSON.stringify(view), /chevron_|未显示/)
+      if (!JSON.stringify(view).includes('"page-next"')) break
     }
     assert.deepEqual(actual, state.config.providers.map((p) => p.id))
   }
@@ -537,10 +538,14 @@ function narrowCard (state, options = foldCaps) {
   assert.equal(header.type, 'collapsible')
   assert.equal(nodes(resolved, 'list').length, 0)
   assert.doesNotMatch(JSON.stringify(resolved), /点标题|Tap the title|详情|"trailing"|"maxLines"/)
-  return { header, body, face: JSON.stringify(body), inside: JSON.stringify(header.children) }
+  // v2 显示 spans 时不再绘制作为旧版后备的 text，按屏幕上的实际文字检查。
+  const visible = (_, item) => item?.spans
+    ? item.spans.map(span => span.text).join('').replace(/[\u00a0\u2002]/g, ' ')
+    : item
+  return { header, body, face: JSON.stringify(body, visible), inside: JSON.stringify(header.children) }
 }
 
-test('窄侧栏只在标题右侧保留原生箭头，单一充值来源不重复总额，仍可查零赠送', () => {
+test('单一来源的充值和赠送也直接显示，标题只保留开合箭头、状态与管理操作', () => {
   for (const [paid, gift] of [[123.48, 0], [0, 123.48]]) {
     const state = fixture('deepseek', {
       balance: 123.48, availableFlag: true,
@@ -549,17 +554,18 @@ test('窄侧栏只在标题右侧保留原生箭头，单一充值来源不重�
     const { header, face, inside } = narrowCard(state)
     assert.equal(header.label, 'DeepSeek')
     assert.equal(header.expanded, undefined)
-    assert.equal(face.match(/¥123\.48/g)?.length, 1)
-    assert.doesNotMatch(face, /progress|充值余额|赠送余额|¥0\.00|成功|可用 · /)
-    assert.match(inside, /充值余额/)
-    assert.match(inside, /赠送余额/)
-    assert.match(inside, /¥0\.00/)
+    assert.equal(face.match(/¥123\.48/g)?.length, 2)
+    assert.match(face, /充值余额/)
+    assert.match(face, /赠送余额/)
+    assert.match(face, /¥0\.00/)
+    assert.doesNotMatch(face, /progress|成功|可用 · /)
+    assert.doesNotMatch(inside, /充值余额|赠送余额|¥/)
     assert.match(inside, /可用 · /)
     assert.deepEqual(nodes(header, 'actions')[0].items.map(i => i.action.id), ['card-refresh', 'card-edit', 'card-delete'])
   }
 })
 
-test('通用应用不显示积分假后缀或零用量提示，两个真实零值和累计消耗均在折叠区', () => {
+test('通用应用的四项明细直接显示，零调用和零消耗保留，单位不明时不猜积分', () => {
   const state = fixture('acedata', {
     balance: 63.4128, applications: [{ global: true, unit: '', remaining: 63.4128 }],
     usage: [{ label: '近7天调用', kind: 'count', value: 0 }, { label: '近7天消耗', kind: 'amount', value: 0 }],
@@ -570,22 +576,24 @@ test('通用应用不显示积分假后缀或零用量提示，两个真实零�
     assert.equal(header.label, 'Ace Data Cloud')
     assert.match(face, /通用余额/)
     assert.match(face, /63\.4128/)
-    assert.doesNotMatch(face, /积分|¥|\$|近7天|累计消耗|应用数|成功/)
-    assert.match(inside, /近7天调用 +0 次/)
-    assert.match(inside, /近7天消耗 +0/)
-    assert.match(inside, /累计消耗 +35/)
+    assert.doesNotMatch(face, /积分|¥|\$|成功/)
+    assert.match(face, /近7天调用.*?0 次/)
+    assert.match(face, /近7天消耗.*?0/)
+    assert.match(face, /累计消耗.*?35/)
+    assert.match(face, /应用数.*?1/)
+    assert.doesNotMatch(inside, /近7天|累计消耗|应用数|63\.4128/)
   }
 })
 
-test('收起零消耗不能收起已耗尽的余额、额度或仅有的用量指标', () => {
+test('零消耗、已耗尽的余额与剩余额度、仅有的用量指标都直接展示', () => {
   const state = fixture('custom', {
     balance: 0, usage: [{ label: '近7天调用', value: 0 }, { label: '剩余请求次数', value: 0 }],
   }, { symbol: '$' })
   const { face, inside } = narrowCard(state)
   assert.match(face, /\$0\.00/)
   assert.match(face, /剩余请求次数/)
-  assert.doesNotMatch(face, /近7天调用/)
-  assert.match(inside, /近7天调用 +0/)
+  assert.match(face, /近7天调用.*?0/)
+  assert.doesNotMatch(inside, /近7天调用|剩余请求次数/)
   const only = fixture('custom', { usage: [{ label: '请求次数', value: 0, kind: 'count' }] })
   assert.match(narrowCard(only).face, /请求次数/)
   assert.match(narrowCard(automatic({ requests: 0 })).face, /0 次/)
@@ -659,4 +667,161 @@ test('隐藏金额也清空折叠内容；旧端只要支持正文就保留可�
     assert.doesNotMatch(JSON.stringify(hidden), /431\.89|92315|内部明细|879\.12|999/)
     assert.match(hidden.visible, /••••/)
   }
+})
+
+test('自动识别的一张卡同时显示余额、两种来源、账单、请求与输入输出 Token', () => {
+  const state = automatic({
+    balance: 13.75, currency: 'USD', topped_up_balance: 13.75, granted_balance: 0,
+    request_count: 10001, total_tokens: 0, input_tokens: 41, output_tokens: 12,
+    today_cost: 0, monthly_cost: 2.53, email: 'private@example.invalid',
+  })
+  const items = [
+    ['账户余额', '$13.75'], ['充值余额', '$13.75'], ['赠送余额', '$0.00'],
+    ['本月花费', '$2.53'], ['今日花费', '$0.00'], ['请求次数', '10,001 次'],
+    ['Token 用量', '0 Token'], ['输入 Token', '41 Token'], ['输出 Token', '12 Token'],
+  ]
+  for (const mode of [{}, { compact: true }, { plainCards: true }, { menuId: id }]) {
+    const { face, inside } = narrowCard({ ...state, ...mode })
+    for (const [label, value] of items) {
+      assert.ok(face.includes(label) && face.includes(value), label)
+      assert.ok(!inside.includes(label) && !inside.includes(value), label)
+    }
+    assert.doesNotMatch(face + inside, /private@example|邮箱|加载完整账目/)
+  }
+  const legacy = checkBindingsAndSize(state, { locale: 'zh-CN', components: ['stack', 'text', 'actions', 'list'] })
+  for (const [label, value] of items) assert.ok(legacy.visible.includes(label) && legacy.visible.includes(value))
+})
+
+test('窗口和普通用量同时返回时，超过三个的窗口及所有分项均可直接阅读', () => {
+  const state = fixture('auto', {
+    windows: Array.from({ length: 11 }, (_, i) => ({
+      scope: 'extra', seconds: 18000, index: i + 1, value: 70 + i, reset: 1798823100 + i * 86400,
+    })),
+    metrics: discoverMetrics({ balance: 8.43, currency: 'CNY', total_tokens: 4321, request_count: 0 }),
+    extra: [{ label: '套餐', kind: 'text', value: 'Team' }],
+  })
+  for (const compact of [false, true]) {
+    const { face, inside } = narrowCard({ ...state, compact })
+    for (let i = 0; i < 11; i++) {
+      assert.ok(face.includes((70 + i) + '%'))
+      assert.ok(face.includes(calendarAt((1798823100 + i * 86400) * 1000, true)))
+    }
+    for (const token of ['¥8.43', '4,321 Token', '0 次', '套餐', 'Team']) {
+      assert.ok(face.includes(token))
+      assert.ok(!inside.includes(token))
+    }
+  }
+})
+
+test('只有钱包原始分项的旧结果可补齐零赠送，已配置的别名不重复、不虚构数据', () => {
+  const state = fixture('deepseek', {
+    balance: 77.15, currency: 'CNY', wallets: [{ currency: 'CNY', balance: 77.15, topped: 77.15, gift: 0 }],
+    details: [{ label: '自费本金', value: 77.15 }],
+  }, { detailPaths: [{ label: '自费本金', path: 'balance_infos[0].topped_up_balance' }] })
+  const { face, inside } = narrowCard(state)
+  assert.match(face, /自费本金.*?¥77\.15/)
+  assert.match(face, /赠送余额.*?¥0\.00/)
+  assert.doesNotMatch(face, /充值余额|现金余额|授信|未知/)
+  assert.doesNotMatch(inside, /¥|赠送|本金/)
+  delete state.results[id].wallets[0].gift
+  assert.doesNotMatch(narrowCard(state).face, /赠送/)
+})
+
+test('Ace 单个应用的用量按声明单位展示，应用数与近七天请求不套用积分', () => {
+  for (const [unit, suffix] of [['points', ' 积分'], ['tokens', ' Token'], ['calls', ' 次'], ['', '']]) {
+    const state = fixture('acedata', {
+      balance: 82.5, applications: [{ remaining: 82.5, unit, used: 12.3456, global: !unit }],
+      usage: [{ label: '近7天调用', kind: 'count', value: 1234567 }],
+      details: [{ label: '应用数', kind: 'count', value: 1 }],
+    })
+    const { face, inside } = narrowCard(state)
+    assert.match(face, /近7天调用 +1,234,567 次/)
+    assert.ok(face.includes('12.3456' + suffix))
+    assert.match(face, /应用数 +1/)
+    assert.doesNotMatch(inside, /累计消耗|近7天调用|应用数/)
+    if (!unit) assert.doesNotMatch(face, /积分|¥|\$/)
+    const en = narrowCard(state, { ...foldCaps, locale: 'en-US' })
+    const calls = nodes(en.body, 'metric').find(row => row.label === 'Calls (7d)')
+    assert.equal(calls.value, '1,234,567 calls')
+    const enValue = '12.3456' + ({ points: ' pts', calls: ' calls', tokens: ' tokens', '': '' })[unit]
+    const spent = nodes(en.body, 'metric').find(row => row.label === 'Total used')
+    if (spent) assert.equal(spent.value, enValue)
+    else assert.ok(en.face.includes('Total used  ' + enValue))
+    assert.match(en.face, /Apps +1/)
+  }
+})
+
+test('缺少用量和确实返回零严格区分，重绘后移除旧项，隐私模式不含富文本原值', () => {
+  const state = fixture('acedata', {
+    balance: 37.12, applications: [{ global: true, remaining: 37.12, unit: '' }],
+    usage: [{ label: '近7天调用', kind: 'count', value: 0 }, { label: '近7天消耗', kind: 'amount', value: 0 }],
+  })
+  const result = state.results[id]
+  assert.match(narrowCard(state).face, /近7天调用 +0 次/)
+  result.usage = [{ label: '近7天调用', kind: 'count', value: 2314 }, { label: '近7天消耗', kind: 'amount', value: null }]
+  const updated = narrowCard(state).face
+  assert.match(updated, /近7天调用 +2,314 次/)
+  assert.doesNotMatch(updated, /近7天消耗|0 次/)
+  const hidden = checkBindingsAndSize({ ...state, privateMode: true }, foldCaps)
+  assert.doesNotMatch(JSON.stringify(hidden), /2,314|2314|37\.12|近7天|spans/)
+  result.usage = []
+  assert.doesNotMatch(narrowCard(state).face, /近7天/)
+})
+
+test('多页面板的箭头只打开管理项，上一页和下一页遍历全部大账本，不触发查询', async (t) => {
+  const { store } = await running(t, async () => assert.fail('翻页和展开不应发请求'))
+  const providers = []
+  for (let i = 0; i < 19; i++) {
+    const key = 'p_' + String(i).padStart(8, '0')
+    providers.push({ ...presetDraft('acedata'), id: key, name: '渠道' + i })
+    store.state.results[key] = {
+      ok: true, fetchedAt: now, applications: Array.from({ length: 24 }, (_, j) => ({ remaining: i * 100 + j, used: 23000 + j, unit: 'tokens' })),
+      details: Array.from({ length: 6 }, (_, j) => ({ label: '账单' + j, value: '数'.repeat(72), kind: 'text' })),
+    }
+  }
+  store.state.config.providers = providers
+  const options = { ...foldCaps, components: [...foldCaps.components, 'keyValue'] }
+  const read = scope => store.panelView(options, scope)
+  const keys = view => nodes(view, 'collapsible').map(header => nodes(header, 'actions')[0].items[0].action.args.id)
+  const start = keys(read(phone))
+  assert.ok(start.length < 8)
+  const visited = []
+  for (let i = 0; i < providers.length; i++) {
+    const view = read(phone)
+    const ids = keys(view)
+    assert.ok(ids.length > 0)
+    for (const card of view.children.slice(0, ids.length)) {
+      assert.doesNotMatch(JSON.stringify(card.children[0]), /23,023|账单/)
+      assert.match(JSON.stringify(card.children[1]), /23,023 Token/)
+    }
+    visited.push(...ids)
+    if (!JSON.stringify(view).includes('"page-next"')) break
+    await store.actions['page-next'](phone, { locale: 'zh-CN' })
+    assert.deepEqual(keys(read(tablet)), start)
+  }
+  assert.deepEqual(visited, providers.map(p => p.id))
+  for (let i = 0; i < providers.length && JSON.stringify(read(phone)).includes('"page-prev"'); i++) {
+    await store.actions['page-prev'](phone, { locale: 'zh-CN' })
+  }
+  assert.deepEqual(keys(read(phone)), start)
+})
+
+test('仅有原生列表的旧客户端逐项展示明细和重置时间，未上报能力的桥接保留旧绑定', () => {
+  const state = fixture('auto', {
+    metrics: discoverMetrics({ currency: 'USD', balance: 5.67, request_count: 0, tokens_used: 9954, used_amount: 1.25 }),
+    windows: [{ scope: 'primary', seconds: 18000, value: 61, reset: 1798823100 }],
+  })
+  const options = { locale: 'zh-CN', components: ['stack', 'actions', 'list'] }
+  const { resolved } = checkBindingsAndSize(state, options)
+  const rows = nodes(resolved, 'list').flatMap(n => n.items)
+  for (const [label, value] of [['账户余额', '$5.67'], ['请求次数', '0 次'], ['Token 用量', '9,954 Token'],
+    ['已用额度', '$1.25'], ['重置', calendarAt(1798823100000, true)]]) {
+    assert.ok(rows.some(r => r.title === label && r.subtitle === value), label)
+  }
+  assert.ok(rows.every(r => !r.action))
+  const hidden = checkBindingsAndSize({ ...state, privateMode: true }, options)
+  assert.doesNotMatch(JSON.stringify(hidden), /9,954|5\.67|请求次数|61%/)
+  assert.match(hidden.visible, /••••/)
+  const fallback = panelView(state, { ...options, components: [] })
+  assert.equal(nodes(fallback, 'list')[0].items.$, 'data.rows')
 })

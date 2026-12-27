@@ -1,6 +1,6 @@
 # dsh-go-api-balance
 
-The native DSH Go **API balance** panel shows a card for each service. This guide covers the local 0.8.9 source tree. The published npm package may have different features.
+The native DSH Go **API balance** panel shows a card for each service. This guide covers the local 0.8.10 source tree. The published npm package may have different features.
 
 ## Quick start
 
@@ -41,11 +41,11 @@ Raw quotas may trigger one unauthenticated GET to `/api/status` under the same o
 
 ## Using the cards
 
-- Tap the service name or the arrow on its right to show the last update, additional figures and controls to refresh, edit or delete the service. Expanding a card sends no request to the provider. Large pages can offer **Load all figures** inside the fold to read the remaining cached figures.
-- Zero balances, exhausted quotas, debt, unavailability and refresh failures remain on the card. Expand it to see secondary zero usage or a funding breakdown that simply repeats the total.
-- Each page holds eight services, with up to 24 in total. **Display settings** controls compact mode, card tint and masking of values for this panel session. The app supplies light and dark themes.
-- Automatic detection retains up to 24 recognized metrics and up to 24 subscription windows. Funding sources are paired only when nonnegative amounts in the same wallet and currency add up to the positive balance. Both amounts appear separately when both are positive.
-- On open, eligible services refresh if their cache is missing or over 60 seconds old and refresh on open is enabled. Failed updates show the previous success time when available. Partial failures leave valid data visible. Expand the card to see which parts are unavailable.
+- Each card shows every recognized billing field the service supplies, including call counts, spend, token usage, funding sources, quotas and reset times. Zero values, debt and amounts equal to the total stay visible. Missing fields are omitted. Unspecified units stay unconverted.
+- Tap the service name or its arrow to check the update time, refresh this service, edit it or delete it. Opening or closing the controls makes no network request.
+- A page holds up to eight services, with up to 24 in total. Long statements use multiple lines or fewer services per page so each service keeps its own figures together. **Display settings** controls card tint, layout and privacy. Compact mode preserves all figures. Privacy mode masks balances and usage together.
+- Automatic detection retains up to 24 recognized metrics and up to 24 subscription windows. A weekly trend requires a complete, reconciled series.
+- On open, eligible services refresh if their cache is missing or over 60 seconds old and refresh on open is enabled. Failed updates show the previous success time when available. Partial failures identify unavailable sections alongside the data that could be retrieved.
 - **Balance and usage POST requests require confirmation on that card.** Opening, saving or refreshing all skips these services. A read-only provider may use a login POST to obtain a token.
 
 ## Connection options

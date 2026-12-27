@@ -353,7 +353,7 @@ test('words: 中英文案 key 齐全、值非空、长度在 UI 上限内', () =
       'acedata', 'aihubmix', 'custom', 'deepseek', 'newapi', 'openai-codex', 'openai-cost', 'opencode-go', 'openrouter',
     ])
     for (const { label } of dictionary.presets) assert.ok(label.trim() !== '')
-    for (const key of ['loadFigures', 'reset']) assert.ok(dictionary[key].trim() !== '', key)
+    for (const key of ['refreshOne', 'reset']) assert.ok(dictionary[key].trim() !== '', key)
     assert.equal(Object.keys(dictionary.authNames).length, 6)
   }
 })
@@ -779,6 +779,15 @@ function nodesOfType (value, type, out = []) {
   return out
 }
 
+function visiblePairs (view) {
+  return nodesOfType(view, 'text').filter(node => node.spans).map(node => {
+    const [label, value] = node.spans.map(span => span.text.trim().replaceAll('\u00a0', ' '))
+    assert.equal(node.text, label + '  ' + value)
+    assert.equal(node.action, undefined)
+    return [label, value]
+  })
+}
+
 function bottomActions (view) {
   const last = view.children.at(-1)
   assert.equal(last.type, 'actions', '最底部必须是 actions')
@@ -858,7 +867,8 @@ test('卡片菜单：原有明细不重复展示，提供单卡刷新、编辑�
   assert.equal(heading.type, 'collapsible')
   assert.equal(heading.expanded, true)
   assert.equal(heading.children[0].text.$, 'data.cards[0].status')
-  assert.equal(nodesOfType(card, 'metric')[1].value, '¥1,000.00')
+  assert.deepEqual(visiblePairs(card.children[1]), [['充值余额', '¥1,000.00']])
+  assert.doesNotMatch(JSON.stringify(heading), /充值余额|¥1,000.00/)
   assert.deepEqual(bottomActions(heading).items, [
     { label: words('zh').refreshOne, icon: 'refresh', action: { id: 'card-refresh', args: { id: 'p_abc12345' } } },
     { label: words('zh').edit, icon: 'edit', action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
@@ -885,7 +895,7 @@ test('删除确认在卡片里，保留独立的确认与取消按钮', () => {
   ])
 })
 
-test('卡片内容：名称/余额/用量/状态；失败 callout；不再有 keyValue 详情', () => {
+test('卡片内容：名称、余额和每项用量在正文中，开合只控制管理菜单', () => {
   const state = stateWithProvider()
   state.config.providers[0].usageUrl = 'https://relay.example.com/api/data/self'
   state.config.providers[0].usageFields = [
@@ -897,34 +907,31 @@ test('卡片内容：名称/余额/用量/状态；失败 callout；不再有 ke
   })
   const view = panelView(state, FULL_CAPS)
   const json = JSON.stringify(view)
-  assert.ok(!json.includes('"keyValue"'), '卡片里不再有 keyValue 详情')
   assert.ok(!json.includes('服务详情'))
   const card = view.children[0]
   assert.equal(card.children[0].label, 'DeepSeek')
   assert.equal(nodesOfType(card, 'list').length, 0)
   const metrics = nodesOfType(card, 'metric')
-  assert.equal(metrics.length, 3, '主指标下方两个用量 metric 并排')
+  assert.equal(metrics.length, 1, '主指标单独占一行')
   assert.equal(metrics[0].value.$, 'data.cards[0].balance')
   assert.equal(metrics[0].style.weight, 'bold')
   assert.equal(metrics[0].style.size, 'subtitle')
-  assert.deepEqual(metrics.slice(1).map(({ label, value }) => [label, value]), [
-    ['近7天 Token', '15.5亿'], ['近7天 请求', '6,837'],
+  assert.deepEqual(visiblePairs(card.children[1]), [
+    ['近7天 Token', '15.5亿'], ['近7天 请求', '6,837'], ['充值余额', '¥1,000.00'],
   ])
   state.menuId = 'p_abc12345'
   const expanded = panelView(state, FULL_CAPS).children[0]
   assert.equal(expanded.children[0].children[0].text.$, 'data.cards[0].status')
-  assert.ok(nodesOfType(expanded, 'text').some((node) => node.text === '充值余额  ¥1,000.00'))
-  const row = nodesOfType(card, 'row')[0]
-  assert.equal(row.style.columns, 'equal')
-  assert.deepEqual(row.children.map((child) => child.type), ['metric', 'metric'])
+  assert.doesNotMatch(JSON.stringify(expanded.children[0]), /近7天|充值余额/)
+  assert.deepEqual(expanded.children[1], card.children[1])
 
-  // 只配置 1 个用量字段时单个 metric，不套 row
   const oneUsage = stateWithProvider()
   oneUsage.config.providers[0].usageUrl = 'https://relay.example.com/api/data/self'
   oneUsage.config.providers[0].usageFields = [{ label: '近7天 Token', path: 'token_used' }]
   oneUsage.results.p_abc12345 = makeResult('p_abc12345', { details: [], usage: [{ label: '近7天 Token', value: 1554060713 }] })
   const oneCard = panelView(oneUsage, FULL_CAPS).children[0]
-  assert.equal(nodesOfType(oneCard, 'metric').length, 2)
+  assert.equal(nodesOfType(oneCard, 'metric').length, 1)
+  assert.deepEqual(visiblePairs(oneCard), [['近7天 Token', '15.5亿']])
   assert.equal(nodesOfType(oneCard, 'row').length, 0)
 
   const noUsage = stateWithProvider()
@@ -2189,7 +2196,8 @@ test('没有余额时保留用量主指标，不产生余额占位与错误', ()
   assert.deepEqual(data.cards[0].usage1, { label: '本月花费', value: '¥12.75' })
   const view = panelView(state, FULL_CAPS)
   assert.equal(nodesOfType(view, 'callout').length, 0, '空余额不是错误，不画 callout')
-  assert.equal(nodesOfType(view, 'metric').length, 2)
+  assert.equal(nodesOfType(view, 'metric')[0].value, '¥1.50')
+  assert.deepEqual(visiblePairs(view), [['本月花费', '¥12.75']])
 })
 
 test('明细：有值的行放在卡片上，零值保留且空值被忽略', () => {
@@ -2204,8 +2212,8 @@ test('明细：有值的行放在卡片上，零值保留且空值被忽略', ()
   })
   const card = panelView(state, FULL_CAPS).children[0]
   const menu = bottomActions(card.children[0])
-  const figures = nodesOfType(card, 'metric').slice(1)
-  assert.deepEqual(figures.map(({ label, value }) => [label, value]), [
+  const figures = visiblePairs(card.children[1])
+  assert.deepEqual(figures, [
     ['订阅额度', '¥1,000.00'], ['零值', '¥0.00'],
   ])
   assert.equal(figures[0].action, undefined, '信息行不可点')
@@ -2333,7 +2341,7 @@ test('unitOf：currencyPath 的币种代码决定符号，自动单位优先', (
   assert.equal(unitOf(makeProvider({ currencyPath: '' }), makeResult('p', { currency: 'USD' })).symbol, '¥')
 })
 
-test('面板：订阅附加信息显示为卡片一行 + 菜单信息行', () => {
+test('面板：订阅附加信息直接显示在卡面，省略未返回的分项', () => {
   const state = stateWithProvider()
   const provider = state.config.providers[0]
   provider.divisor = 500000
@@ -2346,9 +2354,7 @@ test('面板：订阅附加信息显示为卡片一行 + 菜单信息行', () =>
     ],
   })
   const view = panelView(state, FULL_CAPS)
-  const fields = nodesOfType(view, 'metric')
-  assert.ok(fields.some((field) => field.label === '订阅剩余' && field.value === '¥1.20'))
-  assert.ok(fields.some((field) => field.label === '订阅到期' && field.value === calendarAt(1767225600000)))
+  assert.deepEqual(visiblePairs(view).slice(0, 3), [['订阅剩余', '¥1.20'], ['订阅到期', calendarAt(1767225600000)], ['订阅总量', '¥2.00']])
 
   state.menuId = provider.id
   const menuView = panelView(state, FULL_CAPS)
@@ -3029,11 +3035,10 @@ test('订阅四项按「剩余、到期、总量、已用」排序，卡片能�
     ],
   })
   const card = panelView(state, FULL_CAPS).children[0]
-  const labels = nodesOfType(card, 'metric').slice(1).map((node) => node.label)
-  assert.deepEqual(labels, ['订阅剩余', '订阅到期'])
-  state.menuId = provider.id
-  const menu = nodesOfType(panelView(state, FULL_CAPS).children[0], 'text')
-  assert.ok(menu.some((item) => /^订阅总量  .+\n订阅已用  .+/.test(item.text)))
+  const [header, body] = card.children
+  const labels = visiblePairs(body).map(([label]) => label).filter(label => label.startsWith('订阅'))
+  assert.deepEqual(labels, ['订阅剩余', '订阅到期', '订阅总量', '订阅已用'])
+  assert.doesNotMatch(JSON.stringify(header), /订阅/)
 })
 
 test('4 KiB 表单预算：常见中英混用的长填法仍在上限内', () => {
