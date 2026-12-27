@@ -352,9 +352,8 @@ test('words: 中英文案 key 齐全、值非空、长度在 UI 上限内', () =
     assert.deepEqual(dictionary.presets.map((item) => item.value).sort(), [
       'acedata', 'aihubmix', 'custom', 'deepseek', 'newapi', 'openai-codex', 'openai-cost', 'opencode-go', 'openrouter',
     ])
-    for (const key of ['templateDeepseekSub', 'templateAcedataSub', 'templateRelaySub', 'templateOpenrouterSub', 'templateAihubmixSub', 'templateCostSub', 'templateCodexSub', 'templateCodingSub', 'templateCustomSub']) {
-      assert.ok(dictionary[key].trim() !== '', key)
-    }
+    for (const { label } of dictionary.presets) assert.ok(label.trim() !== '')
+    for (const key of ['loadFigures', 'reset']) assert.ok(dictionary[key].trim() !== '', key)
     assert.equal(Object.keys(dictionary.authNames).length, 6)
   }
 })
@@ -397,15 +396,15 @@ test('panelView: v2 根节点、无 minApp、自定义表单两页签与必填�
   assert.ok(JSON.stringify(view).includes('{7d}'), '用量地址 placeholder 带 {7d} 说明')
 })
 
-test('panelView: 添加向导只列主流服务类型（list 行内 choose-template，取消可收起）', () => {
+test('panelView: 添加向导用可换行的服务名称，choose-template 参数完整且可取消', () => {
   const view = panelView(freshState({ pickTemplate: true }), FULL_CAPS)
-  assert.deepEqual(childrenTypes(view), ['text', 'list', 'actions'])
-  const cancelRow = view.children.filter((child) => child.type === 'actions')[0]
+  assert.deepEqual(childrenTypes(view), ['text', 'actions', 'actions', 'actions', 'actions'])
+  const cancelRow = bottomActions(view)
   assert.deepEqual(cancelRow.items.map((item) => item.action), ['quick-start', 'form-cancel'])
   assert.deepEqual(cancelRow.items.map((item) => item.label), [words('zh').autoTitle, words('zh').cancel])
-  const list = view.children.find((child) => child.type === 'list')
-  assert.equal(list.items.length, 9)
-  assert.deepEqual(list.items.map((item) => item.action), [
+  const choices = view.children.slice(1, -1).flatMap((node) => node.items)
+  assert.equal(choices.length, 9)
+  assert.deepEqual(choices.map((item) => item.action), [
     { id: 'choose-template', args: { preset: 'deepseek' } },
     { id: 'choose-template', args: { preset: 'acedata' } },
     { id: 'choose-template', args: { preset: 'newapi' } },
@@ -416,22 +415,12 @@ test('panelView: 添加向导只列主流服务类型（list 行内 choose-templ
     { id: 'choose-template', args: { preset: 'opencode-go' } },
     { id: 'choose-template', args: { preset: 'custom' } },
   ])
-  assert.deepEqual(list.items.map((item) => item.subtitle), [
-    words('zh').templateDeepseekSub,
-    words('zh').templateAcedataSub,
-    words('zh').templateRelaySub,
-    words('zh').templateOpenrouterSub,
-    words('zh').templateAihubmixSub,
-    words('zh').templateCostSub,
-    words('zh').templateCodexSub,
-    words('zh').templateCodingSub,
-    words('zh').templateCustomSub,
-  ])
-  assert.deepEqual(list.items.map((item) => item.title), words('zh').presets.map((item) => item.label))
+  assert.deepEqual(choices.map((item) => item.label), words('zh').presets.map((item) => item.label))
+  assert.equal(nodesOfType(view, 'list').length, 0)
   assert.ok(!JSON.stringify(view).includes('"form"'), '选类型阶段不出表单')
 
   const withProvider = stateWithProvider({ pickTemplate: true })
-  assert.deepEqual(childrenTypes(panelView(withProvider, FULL_CAPS)), ['text', 'list', 'actions'])
+  assert.deepEqual(childrenTypes(panelView(withProvider, FULL_CAPS)), ['text', 'actions', 'actions', 'actions', 'actions'])
 })
 
 test('panelView: AIHubMix 询问名称/接口地址/Manage Key/启用状态', () => {
@@ -815,7 +804,7 @@ test('布局顺序：正常时卡片和全局动作，添加和编辑时只展�
   assert.deepEqual(childrenTypes(panelView(tested, FULL_CAPS)), ['stack', 'actions'], '测试结果块已移除')
 
   const picking = stateWithProvider({ pickTemplate: true })
-  assert.deepEqual(childrenTypes(panelView(picking, FULL_CAPS)), ['text', 'list', 'actions'])
+  assert.deepEqual(childrenTypes(panelView(picking, FULL_CAPS)), ['text', 'actions', 'actions', 'actions', 'actions'])
 
   const form = stateWithProvider({ formOpen: true })
   form.form = providerForm(form.config.providers[0])
@@ -828,30 +817,31 @@ test('布局顺序：正常时卡片和全局动作，添加和编辑时只展�
   assert.deepEqual(bottomActions(formEmpty).items.map((item) => item.action), ['form-cancel'])
 })
 
-test('卡片标题：名称、图标、状态和菜单在同一行，主题跟随 App', () => {
+test('渠道名称使用可换行的原生折叠标题，右侧只留箭头', () => {
   const view = panelView(stateWithProvider(), FULL_CAPS)
   const card = view.children[0]
   assert.equal(nodesOfType(card, 'chips').length, 0, '不再用 chips')
-  assert.equal(nodesOfType(card, 'actions').length, 0)
+  assert.equal(nodesOfType(card.children[1], 'actions').length, 0)
   assert.equal(nodesOfType(card, 'grid').length, 0)
   assert.equal(card.style.card, 'tinted')
   assert.equal(card.style.background, '#3285EE')
   assert.equal(card.style.gap, 'S')
-  const statusList = nodesOfType(card, 'list')[0]
-  assert.ok(statusList, '缺少状态行 list')
-  assert.equal(statusList.items.length, 1)
-  assert.deepEqual(statusList.items[0], {
-    title: 'DeepSeek', icon: 'wallet', trailing: { $: 'data.cards[0].status' },
-    action: { id: 'card-menu', args: { id: 'p_abc12345' } },
-  })
+  const [heading, body] = card.children
+  assert.equal(heading.type, 'collapsible')
+  assert.equal(heading.label, 'DeepSeek')
+  assert.ok(!heading.expanded)
+  assert.equal(bottomActions(heading).items[0].action.args.id, 'p_abc12345')
+  assert.doesNotMatch(JSON.stringify(body), /\.status|trailing|点标题|详情/)
+  assert.doesNotMatch(JSON.stringify(heading), /trailing|subtitle|详情/)
+  assert.equal(nodesOfType(card, 'list').length, 0)
   assert.equal(collectInputs(view).length, 0, '卡片不再产生 input')
 
   // 两家卡片名称/args 各自对齐
   const two = stateWithProvider()
   two.config.providers.push(makeProvider({ id: 'p_def67890', name: '第二家' }))
   const twoCards = panelView(two, FULL_CAPS).children.filter((child) => child.type === 'stack')
-  assert.deepEqual(twoCards.map((child) => nodesOfType(child, 'list')[0].items[0].title), ['DeepSeek', '第二家'])
-  assert.deepEqual(twoCards.map((child) => nodesOfType(child, 'list')[0].items[0].action.args.id), ['p_abc12345', 'p_def67890'])
+  assert.deepEqual(twoCards.map((child) => child.children[0].label), ['DeepSeek', '第二家'])
+  assert.deepEqual(twoCards.map((child) => bottomActions(child.children[0]).items[0].action.args.id), ['p_abc12345', 'p_def67890'])
 
   // 表单打开时状态行不可点
   const form = stateWithProvider({ formOpen: true })
@@ -864,32 +854,34 @@ test('卡片标题：名称、图标、状态和菜单在同一行，主题跟�
 test('卡片菜单：原有明细不重复展示，提供单卡刷新、编辑和删除', () => {
   const state = stateWithProvider({ menuId: 'p_abc12345' })
   const card = panelView(state, FULL_CAPS).children[0]
-  const lists = nodesOfType(card, 'list')
-  assert.equal(lists.length, 2, '标题行 + 菜单 list')
+  const heading = card.children[0]
+  assert.equal(heading.type, 'collapsible')
+  assert.equal(heading.expanded, true)
+  assert.equal(heading.children[0].text.$, 'data.cards[0].status')
   assert.equal(nodesOfType(card, 'metric')[1].value, '¥1,000.00')
-  assert.deepEqual(lists[1].items, [
-    { title: words('zh').refreshOne, icon: 'refresh', action: { id: 'card-refresh', args: { id: 'p_abc12345' } } },
-    { title: words('zh').edit, icon: 'edit', action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
-    { title: words('zh').delete, icon: 'delete', tone: 'bad', action: { id: 'card-delete', args: { id: 'p_abc12345' } } },
+  assert.deepEqual(bottomActions(heading).items, [
+    { label: words('zh').refreshOne, icon: 'refresh', action: { id: 'card-refresh', args: { id: 'p_abc12345' } } },
+    { label: words('zh').edit, icon: 'edit', action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
+    { label: words('zh').delete, icon: 'delete', action: { id: 'card-delete', args: { id: 'p_abc12345' } } },
   ])
   const other = stateWithProvider()
   other.config.providers.push(makeProvider({ id: 'p_def67890', name: '第二家' }))
   const otherView = panelView(other, FULL_CAPS)
   for (const child of otherView.children.filter((item) => item.type === 'stack')) {
-    assert.equal(nodesOfType(child, 'list').length, 1, '只有被打开菜单的卡片才多一个 list')
+    assert.ok(!child.children[0].expanded)
+    assert.equal(nodesOfType(child.children[1], 'actions').length, 0, '管理操作只出现在展开卡片上')
   }
 })
 
-test('删除确认在卡片里：菜单换成确认 list，不再用 callout/confirm 组件', () => {
+test('删除确认在卡片里，保留独立的确认与取消按钮', () => {
   const state = stateWithProvider({ confirmDelete: { id: 'p_abc12345' } })
   const card = panelView(state, FULL_CAPS).children[0]
   assert.equal(nodesOfType(card, 'confirm').length, 0)
   assert.equal(nodesOfType(card, 'chips').length, 0)
-  const lists = nodesOfType(card, 'list')
-  assert.equal(lists.length, 2)
-  assert.deepEqual(lists[1].items, [
-    { title: words('zh').deleteConfirmQuestion, tone: 'bad', action: { id: 'card-delete-confirm', args: { id: 'p_abc12345' } } },
-    { title: words('zh').cancel, action: { id: 'card-delete-cancel', args: { id: 'p_abc12345' } } },
+  assert.equal(nodesOfType(card, 'list').length, 0)
+  assert.deepEqual(bottomActions(card).items, [
+    { label: words('zh').deleteConfirmQuestion, icon: 'delete', action: { id: 'card-delete-confirm', args: { id: 'p_abc12345' } } },
+    { label: words('zh').cancel, action: { id: 'card-delete-cancel', args: { id: 'p_abc12345' } } },
   ])
 })
 
@@ -908,20 +900,20 @@ test('卡片内容：名称/余额/用量/状态；失败 callout；不再有 ke
   assert.ok(!json.includes('"keyValue"'), '卡片里不再有 keyValue 详情')
   assert.ok(!json.includes('服务详情'))
   const card = view.children[0]
-  const statusRow = nodesOfType(card, 'list')[0].items[0]
-  assert.equal(statusRow.title, 'DeepSeek')
-  assert.equal(statusRow.trailing.$, 'data.cards[0].status')
+  assert.equal(card.children[0].label, 'DeepSeek')
+  assert.equal(nodesOfType(card, 'list').length, 0)
   const metrics = nodesOfType(card, 'metric')
   assert.equal(metrics.length, 3, '主指标下方两个用量 metric 并排')
   assert.equal(metrics[0].value.$, 'data.cards[0].balance')
   assert.equal(metrics[0].style.weight, 'bold')
-  assert.equal(metrics[0].style.size, 'display')
+  assert.equal(metrics[0].style.size, 'subtitle')
   assert.deepEqual(metrics.slice(1).map(({ label, value }) => [label, value]), [
     ['近7天 Token', '15.5亿'], ['近7天 请求', '6,837'],
   ])
   state.menuId = 'p_abc12345'
   const expanded = panelView(state, FULL_CAPS).children[0]
-  assert.deepEqual(nodesOfType(expanded, 'list')[1].items, [{ title: '充值余额', trailing: '¥1,000.00' }])
+  assert.equal(expanded.children[0].children[0].text.$, 'data.cards[0].status')
+  assert.ok(nodesOfType(expanded, 'text').some((node) => node.text === '充值余额  ¥1,000.00'))
   const row = nodesOfType(card, 'row')[0]
   assert.equal(row.style.columns, 'equal')
   assert.deepEqual(row.children.map((child) => child.type), ['metric', 'metric'])
@@ -1483,7 +1475,7 @@ test('actions: card-delete 出确认、card-delete-cancel/confirm 分别取消/�
   assert.deepEqual(store.state.confirmDelete, { id: provider.id, generation: '' })
   assert.equal(store.state.menuId, '', '删除确认时收起菜单')
   const confirmView = store.panelView(FULL_CAPS)
-  const confirmList = nodesOfType(confirmView, 'list').at(-1)
+  const confirmList = bottomActions(confirmView.children[0])
   assert.equal(confirmList.items[0].action.id, 'card-delete-confirm')
 
   effects = await store.actions['card-delete-cancel']({}, { locale: 'zh-CN', value: { id: provider.id } })
@@ -1826,7 +1818,7 @@ test('卡片预算：每页 8 家都能访问，data.cards 仍与 providers 同�
   const stats = viewStats(view)
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
   assert.ok(Buffer.byteLength(JSON.stringify(view)) <= 32768)
-  const ids = nodesOfType(view, 'list').flatMap((list) => list.items.filter((item) => item.action?.id === 'card-menu').map((item) => item.action.args.id))
+  const ids = nodesOfType(view, 'collapsible').map((fold) => bottomActions(fold).items[0].action.args.id)
   assert.deepEqual(ids, state.config.providers.slice(0, 8).map((provider) => provider.id))
   assert.equal(view.children.at(-1).type, 'actions')
   assert.ok(!JSON.stringify(view).includes('未显示'))
@@ -1875,7 +1867,7 @@ test('卡片不产生 input，多服务时每页名称和服务 ID 对齐', () =
   assert.equal(collectInputs(view).length, 0, '卡片标题/菜单都不是 input')
   const stats = viewStats(view)
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
-  const names = nodesOfType(view, 'list').flatMap((list) => list.items.filter((item) => item.action?.id === 'card-menu').map((item) => item.title))
+  const names = view.children.slice(0, 8).map((card) => card.children[0].label)
   assert.deepEqual(names, state.config.providers.slice(0, 8).map((provider) => provider.name))
   const pageHint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('页'))
   assert.ok(pageHint, '多页时要有页码提示')
@@ -2211,7 +2203,7 @@ test('明细：有值的行放在卡片上，零值保留且空值被忽略', ()
     ],
   })
   const card = panelView(state, FULL_CAPS).children[0]
-  const menu = nodesOfType(card, 'list').at(-1)
+  const menu = bottomActions(card.children[0])
   const figures = nodesOfType(card, 'metric').slice(1)
   assert.deepEqual(figures.map(({ label, value }) => [label, value]), [
     ['订阅额度', '¥1,000.00'], ['零值', '¥0.00'],
@@ -2223,7 +2215,7 @@ test('明细：有值的行放在卡片上，零值保留且空值被忽略', ()
   clean.results.p_abc12345 = makeResult('p_abc12345', {
     details: [{ label: '空值', value: null }, { label: '空串', value: '' }],
   })
-  const cleanMenu = nodesOfType(panelView(clean, FULL_CAPS).children[0], 'list').at(-1)
+  const cleanMenu = bottomActions(panelView(clean, FULL_CAPS).children[0].children[0])
   assert.equal(cleanMenu.items.length, 3)
 })
 
@@ -2668,7 +2660,8 @@ test('actions: Codex 预设从 DSH 凭据读取额度且令牌不落盘', async 
   const card = panelView(store.state, FULL_CAPS).children[0]
   assert.equal(nodesOfType(card, 'metric').length, 0, 'Codex 不再单挂大号百分比')
   const quotaRows = nodesOfType(card, 'progress')
-  assert.deepEqual(quotaRows.map((node) => [node.label, node.value]), [['5 小时剩余', 98], ['7 天剩余', 100]])
+  assert.deepEqual(quotaRows.map((node) => [node.label, node.value]), [['剩余', 98], ['剩余', 100]])
+  assert.deepEqual(nodesOfType(card, 'row')[0].children.map((group) => group.children[0].text.split(' · ')[0]), ['5 小时', '7 天'])
   assert.ok(quotaRows.every((node) => node.max === 100))
   assert.equal(nodesOfType(card, 'row').length, 1)
   assert.ok(fetchCalls >= 1)
@@ -3039,8 +3032,8 @@ test('订阅四项按「剩余、到期、总量、已用」排序，卡片能�
   const labels = nodesOfType(card, 'metric').slice(1).map((node) => node.label)
   assert.deepEqual(labels, ['订阅剩余', '订阅到期'])
   state.menuId = provider.id
-  const menu = nodesOfType(panelView(state, FULL_CAPS), 'list')[1]
-  assert.deepEqual(menu.items.slice(0, 2).map((item) => item.title), ['订阅总量', '订阅已用'])
+  const menu = nodesOfType(panelView(state, FULL_CAPS).children[0], 'text')
+  assert.ok(menu.some((item) => /^订阅总量  .+\n订阅已用  .+/.test(item.text)))
 })
 
 test('4 KiB 表单预算：常见中英混用的长填法仍在上限内', () => {
@@ -3358,10 +3351,12 @@ test('多面板（不同 sessionId）：菜单/删除确认/分页各走各的�
   await store.actions['page-prev'](tablet, { locale: 'zh-CN' })
   assert.ok(viewOf(tablet).includes('第 1/2 页'))
 
-  // 2) 菜单：平板点开第 2 家的菜单，手机视图不该出现菜单项
+  // 2) 平板请求展开第 2 家，手机端的折叠标题不被一同打开。
   await store.actions['card-menu'](tablet, { locale: 'zh-CN', value: { id: providers[1].id } })
-  assert.ok(viewOf(tablet).includes('card-edit'), '平板应展开菜单')
-  assert.ok(!viewOf(phone).includes('card-edit'), '平板的菜单不该画到手机上')
+  const expanded = (scope) => nodesOfType(store.__panel.view(scope, FULL_CAPS), 'collapsible')
+    .filter((heading) => heading.expanded).map((heading) => bottomActions(heading).items[0].action.args.id)
+  assert.deepEqual(expanded(tablet), [providers[1].id])
+  assert.deepEqual(expanded(phone), [])
 
   // 3) 删除确认：手机对第 1 家点删除，确认态只在手机里
   await store.actions['card-menu'](phone, { locale: 'zh-CN', value: { id: providers[0].id } })

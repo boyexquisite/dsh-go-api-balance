@@ -40,6 +40,19 @@ function verify (view, data, context) {
   walk(view, (node) => {
     const binding = node.bind || node.$
     if (typeof binding === 'string') assert.notEqual(getByPath({ data }, binding), undefined, context + ' ' + binding)
+    if (view.v !== 2) return
+    // App 的 list 三列与 progress 标签都限制为一行。动态内容必须有完整换行空间。
+    assert.notEqual(node.type, 'list', context)
+    if (node.type === 'collapsible') {
+      assert.ok(node.label && node.children.length, context)
+      assert.ok(node.expanded === true || node.expanded === undefined, context)
+    }
+    if (node.type === 'progress') {
+      assert.match(node.caption, /^[<>]?\d{1,3}(?:\.\d+)?%$/, context)
+      assert.ok(node.caption.length <= (node.label ? 4 : 7), context)
+      if (node.label) assert.match(node.label, /^(剩余|已用|Left|Used)$/i, context)
+    }
+    if (node.type === 'text' || node.type === 'metric') assert.equal(node.style?.maxLines, undefined, context)
   })
   stats.panels++
   stats.maxView = Math.max(stats.maxView, report.bytes)
@@ -65,7 +78,9 @@ function stressPages (caps) {
     const view = panelView(state, caps)
     verify(view, panelData(state, caps), '24 服务的全部菜单 ' + i)
     const actions = []
-    walk(view, (node) => { if (node.action?.id === 'card-menu') actions.push(node.action.args.id) })
+    walk(view, (node) => {
+      if (['card-refresh', 'card-menu'].includes(node.action?.id)) actions.push(node.action.args.id)
+    })
     assert.deepEqual(actions, state.config.providers.slice(state.page * 8, state.page * 8 + 8).map((p) => p.id))
   }
 }
@@ -111,7 +126,7 @@ async function adaptivePages (caps) {
   const legacy = { components: ['list', 'stack', 'actions'], locale: caps.locale }
   const simple = { ...caps, components: caps.components.filter(name => name !== 'progress' && name !== 'metric') }
   for (const [i, provider] of state.config.providers.entries()) {
-    for (const profile of [caps, simple, legacy]) {
+    for (const profile of [caps, simple, legacy, { ...legacy, components: [...legacy.components, 'text'] }]) {
       for (const mode of [{}, { privateMode: true }, { compact: true }, { plainCards: true }]) {
         const current = { ...state, ...mode, menuId: provider.id, page: Math.floor(i / 8) }
         const view = panelView(current, profile)
@@ -149,6 +164,8 @@ function templates (caps) {
     }
     const legacy = { components: ['list', 'stack', 'actions'], locale: caps.locale }
     verify(panelView(state, legacy), panelData(state, legacy), 'v1 ' + preset)
+    const wrapping = { ...legacy, components: [...legacy.components, 'text'] }
+    verify(panelView(state, wrapping), panelData(state, wrapping), 'v1 text ' + preset)
   }
 }
 

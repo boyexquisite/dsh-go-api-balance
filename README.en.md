@@ -1,15 +1,15 @@
 # dsh-go-api-balance
 
-The native DSH Go **API balance** panel shows a card for each service. This guide covers the local 0.8.8 source tree. The published npm package may have different features.
+The native DSH Go **API balance** panel shows a card for each service. This guide covers the local 0.8.9 source tree. The published npm package may have different features.
 
 ## Quick start
 
 1. Open **API balance → Add service**. Enter the full HTTPS billing endpoint and a key. The name defaults to the hostname.
 2. Save to issue a GET request. Bearer authentication is the default. Use a billing endpoint that returns account or usage data. The plugin does not guess a billing path from a model base URL.
-3. For missed fields, tap the title and open **Edit → Advanced**. You can map specific numeric fields, set a currency path or adjust a divisor. A direct numeric mapping overrides automatic detection of the same source field.
+3. For missed fields, tap the service name and open **Edit → Advanced**. You can map specific numeric fields, set a currency path or adjust a divisor. A direct numeric mapping overrides automatic detection of the same source field.
 4. For headers, cookies, Basic auth, query parameters, POST, a separate login or another endpoint, use **More connection options** and select a preset or **Custom**.
 
-This sample shows a CNY balance, two funding sources and zero requests. Fields that were not returned take up no space.
+This sample shows a CNY balance and two funding sources. Expand the service to see the zero request count. Fields that were not returned take up no space.
 
 ```json
 {
@@ -41,8 +41,10 @@ Raw quotas may trigger one unauthenticated GET to `/api/status` under the same o
 
 ## Using the cards
 
-- Tap the title to expand additional fields, refresh one card, edit or delete. Each page holds eight services, with up to 24 in total. **Display settings** controls compact mode, card tint and masking of values for this panel session. The app supplies light and dark themes.
-- Automatic detection retains up to 24 recognized metrics and up to 24 subscription windows. Funding shares require nonnegative amounts in the same wallet and currency that add up to a positive balance.
+- Tap the service name or the arrow on its right to show the last update, additional figures and controls to refresh, edit or delete the service. Expanding a card sends no request to the provider. Large pages can offer **Load all figures** inside the fold to read the remaining cached figures.
+- Zero balances, exhausted quotas, debt, unavailability and refresh failures remain on the card. Expand it to see secondary zero usage or a funding breakdown that simply repeats the total.
+- Each page holds eight services, with up to 24 in total. **Display settings** controls compact mode, card tint and masking of values for this panel session. The app supplies light and dark themes.
+- Automatic detection retains up to 24 recognized metrics and up to 24 subscription windows. Funding sources are paired only when nonnegative amounts in the same wallet and currency add up to the positive balance. Both amounts appear separately when both are positive.
 - On open, eligible services refresh if their cache is missing or over 60 seconds old and refresh on open is enabled. Failed updates show the previous success time when available. Partial failures leave valid data visible. Expand the card to see which parts are unavailable.
 - **Balance and usage POST requests require confirmation on that card.** Opening, saving or refreshing all skips these services. A read-only provider may use a login POST to obtain a token.
 
@@ -69,7 +71,7 @@ Raw quotas may trigger one unauthenticated GET to `/api/status` under the same o
 
 Select POST and Bearer authentication for `https://api.openkodo.dev/v1/chat/completions`. Set the balance path to `@header:x-openkodo-credits-remaining-micros`, divisor to `1000000` and symbol to `$`. Paste the [example request](examples/openkodo-balance-request.json) into **Advanced → Request body (JSON)**.
 
-Tap the title, **Refresh this card** and **Confirm one request**. Each confirmed query calls a model and may incur charges. `max_tokens: 1` limits the output only. For HTTP 403, check which models the key can access and update the request body. Leave the key blank to retain it. Confirm a new query and check the success timestamp.
+Tap the service name, **Refresh this card** and **Confirm one request**. Each confirmed query calls a model and may incur charges. `max_tokens: 1` limits the output only. For HTTP 403, check which models the key can access and update the request body. Leave the key blank to retain it. Confirm a new query and check the success timestamp.
 
 ## Configuration and development
 
