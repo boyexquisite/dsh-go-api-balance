@@ -259,6 +259,21 @@ test('Ace 未取全、异常行、未知单位、全停用时不冒充合计，�
   assert.deepEqual(inactive.calls, [ACE_APPLICATIONS_URL])
 })
 
+test('Ace 通用应用没有服务对象时保留余额与原始消耗，不伪造积分或每日明细', async () => {
+  const global = application('Credit', 12.5, { service: null, scope: 'Global', used_amount: 45 })
+  for (const total of [0, 1.235, null]) {
+    const { result } = await ace([global], { total, requests: 0, items: [] })
+    assert.equal(result.partial, undefined)
+    assert.deepEqual(result.applications, [{ global: true, unit: '', remaining: 12.5, used: 45 }])
+    assert.equal(result.dailySpend, undefined)
+    // 与其它用量接口保持同一缓存格式。null 交给视图隐藏，绝不改写成零。
+    assert.deepEqual(result.usage.map(row => row.value), [0, total])
+  }
+  const mixed = await ace([global, application('Credit', 2, { id: 'aaaaaaaa-bbbb-cccc-dddd-ffffffffffff' })], sevenDays())
+  assert.equal(mixed.result.balance, null)
+  assert.deepEqual(mixed.result.usage.map(row => row.value), [35])
+})
+
 test('Ace 管理员也不能无范围地查询全站统计，账号冲突、无 UUID 或重复应用都不发聚合请求', async () => {
   for (const id of [undefined, 'not-an-id', APPLICATION_ID + '&user_id=other']) {
     const { calls, result } = await ace([application('Credit', 1, { id })], sevenDays())

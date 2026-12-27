@@ -257,6 +257,24 @@ test('Ace 旧版显示名去除固定单位，混合应用按单位独立标注'
   assert.match(visible, /48/)
 })
 
+test('Ace 通用余额、零消耗、零调用保留真实含义，不给通用或旧缓存加积分后缀', () => {
+  const state = fixture('acedata', {
+    balance: 15.1534, applications: [{ unit: '', global: true, remaining: 15.1534 }],
+    usage: [{ kind: 'amount', label: '近7天消耗', value: 0 }, { kind: 'count', label: '近7天调用', value: 0 }],
+  }, { name: 'Ace Data Cloud（积分）' })
+  const { visible, resolved } = checkBindingsAndSize(state)
+  assert.match(visible, /通用余额/)
+  assert.deepEqual(nodes(resolved, 'metric').map(item => item.value), ['15.1534', '0', '0 次'])
+  assert.doesNotMatch(visible, /积分|¥|\$|部分数据|trend/)
+  assert.match(checkBindingsAndSize(state, { ...caps, locale: 'en-US' }).visible, /Global balance/)
+  state.results[id].usage[0].value = null
+  const missing = checkBindingsAndSize(state)
+  assert.doesNotMatch(missing.visible, /近7天消耗|—/)
+  assert.deepEqual(nodes(missing.resolved, 'metric').map(item => item.value), ['15.1534', '0 次'])
+  delete state.results[id].applications
+  assert.doesNotMatch(checkBindingsAndSize(state).visible, /积分|通用余额/)
+})
+
 test('Ace 只在消耗项上绘制可核对的真实七日趋势，不将日期缺口视作零', () => {
   const dailySpend = [0.5, 1, 0, 1, 1, 0, 2.1]
   const state = fixture('acedata', {

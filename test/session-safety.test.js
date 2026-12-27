@@ -133,6 +133,32 @@ test('旧成功记录刚刷新失败时，重复打开不会立即重试，过�
   cancel()
 })
 
+test('编辑已有 Ace 平台令牌时沿用原鉴权，隐藏字段不能要求邮箱密码或偷换端点', async (t) => {
+  const legacy = {
+    ...presetDraft('acedata'), authType: 'bearer', loginUrl: '', username: '', secret: 'fixture-legacy-token',
+    id: free.id, enriched: true, generation: 'rev-1',
+  }
+  const { panel, store, disk } = await setup(t, [legacy])
+  const caps = { locale: 'zh-CN', components: ['form', 'tabs', 'textField'] }
+  await edit(store, a, legacy.id)
+  const view = JSON.stringify(panel.view(a, caps))
+  assert.match(view, /平台令牌/)
+  assert.doesNotMatch(view, /data\.form\.username|fixture-legacy-token|邮箱|密码/)
+  const result = await store.actions.save(a, submit({
+    name: '通用余额', secret: '', username: 'unexpected@example.test', authType: 'login',
+    url: 'https://unrelated.example.test/', loginUrl: 'https://unrelated.example.test/login',
+  }))
+  assert.equal(toast(result), '已保存')
+  const [saved] = await disk()
+  assert.equal(saved.name, '通用余额')
+  assert.equal(saved.authType, 'bearer')
+  assert.equal(saved.username, '')
+  assert.equal(saved.secret, legacy.secret)
+  assert.equal(saved.url, legacy.url)
+  assert.equal(saved.loginUrl, '')
+  assert.equal(saved.usageUrl, legacy.usageUrl)
+})
+
 test('计费确认只对当前会话和服务生效，取消、重放或停用均不发送', async (t) => {
   const disabled = { ...second, enabled: false }
   const { store, calls } = await setup(t, [paid, free, disabled])

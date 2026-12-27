@@ -35,7 +35,7 @@ This sample shows a CNY balance, two funding sources and zero requests. Fields t
 | Service | Shows when available | Credential |
 |---|---|---|
 | DeepSeek | Wallets by currency, top-ups, gifts and availability | API key |
-| Ace Data Cloud | Application balances, usage and verified seven-day spend | Console email and password |
+| Ace Data Cloud | Global balance, application balances, usage and seven-day spend | Console email and password or an existing platform token configuration |
 | new-api / one-api | Balance, seven-day usage, applicable subscription limits | Access token |
 | OpenRouter | Remaining key limit, daily and monthly spend | API key |
 | AIHubMix | USD balance, lifetime spend and request count | Manage Key |
@@ -45,7 +45,7 @@ This sample shows a CNY balance, two funding sources and zero requests. Fields t
 
 **AIHubMix** defaults to the author's public proxy at `miao233.top`. Queries send your Manage Key there. You can replace the URL with your own exact-path proxy before saving.
 
-**Ace** requests the signed-in user's first 100 Usage applications and keeps up to 24 active entries. Incomplete results skip aggregate queries. Multiple applications can share a request count. Only a single points application can supply spend. Its trend requires daily records for today and the previous six days in Shanghai time that add up to the reported total.
+**Ace** requests the signed-in user's first 100 Usage applications and keeps up to 24 active entries. Incomplete results skip aggregate queries. Multiple applications can share a request count. A single Global application with no reported unit shows the raw balance and spend. A points application displays a trend only if its daily records for today and the previous six days in Shanghai time add up to the reported total.
 
 **Custom** supports `data.quota`, `balance_infos[0].total_balance`, `items[].amount`, `a + b` and `a - b`. A balance path of `@header:x-xxx` reads a response header and cancels the body. Same-response JSON details are unavailable in this mode.
 
