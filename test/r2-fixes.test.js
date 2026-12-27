@@ -508,6 +508,40 @@ test('ab-test P2-4: writeFileAtomic 走「唯一临时文件 → fsync → renam
   assert.deepEqual((await fs.readdir(path.dirname(file))).filter((name) => name.endsWith('.tmp')), [])
 })
 
+test('writeFileAtomic 不删除独占创建失败时已存在的同名文件', async (t) => {
+  const file = configPath(await homeFor(t))
+  const { writeFileAtomic } = await import('../lib/config.js')
+  let other
+  const io = { ...fs, open: async (target, flags, mode) => {
+    if (flags === 'wx') {
+      other = target
+      await fs.writeFile(target, 'another writer')
+    }
+    return fs.open(target, flags, mode)
+  } }
+  await assert.rejects(writeFileAtomic(file, 'new data', io), { code: 'EEXIST' })
+  assert.equal(await fs.readFile(other, 'utf8'), 'another writer')
+})
+
+test('writeFileAtomic 拒绝发布或删除已被替换的临时文件', async (t) => {
+  const file = configPath(await homeFor(t))
+  const { writeFileAtomic } = await import('../lib/config.js')
+  await writeFileAtomic(file, 'old data')
+  let other
+  const io = { ...fs, open: async (target, flags, mode) => {
+    const handle = await fs.open(target, flags, mode)
+    if (flags === 'wx') {
+      other = target
+      await fs.rename(target, target + '.moved')
+      await fs.writeFile(target, 'other data')
+    }
+    return handle
+  } }
+  await assert.rejects(writeFileAtomic(file, 'new data', io), /临时文件/)
+  assert.equal(await fs.readFile(file, 'utf8'), 'old data')
+  assert.equal(await fs.readFile(other, 'utf8'), 'other data')
+})
+
 // ---------- P3-4：会话表要有上限、面板关了要清理 ----------
 
 test('P3-4: 会话表有上限，面板全部退了会清掉对应会话', async (t) => {
