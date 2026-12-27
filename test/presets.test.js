@@ -464,7 +464,7 @@ test('opencode-go 预设：订阅窗口百分比，卡片显示滚动剩余', ()
   const draft = presetDraft('opencode-go')
   assert.equal(draft.preset, 'opencode-go')
   assert.equal(draft.name, 'OpenCode Go')
-  assert.equal(draft.url, 'https://opencode.ai/zen/go/v1/usage')
+  assert.equal(draft.url, 'https://opencode.ai/inference/go/v1/usage')
   assert.equal(draft.authType, 'bearer')
   assert.equal(draft.balancePath, '100 - usage.rolling.percent')
   assert.deepEqual(draft.usageFields, [
@@ -505,7 +505,7 @@ test('openai-codex 预设：只读 DSH OAuth，按 5 小时/周窗口显示剩�
   assert.equal(hostile.provider.secret, '')
 })
 
-test('commandcode 预设：月度剩余额度 + 5h/周剩余金额', () => {
+test('commandcode 预设：月度剩余额度 + 5h/7天剩余积分', () => {
   const draft = presetDraft('commandcode')
   assert.equal(draft.preset, 'commandcode')
   assert.equal(draft.name, 'Command Code')
@@ -514,9 +514,9 @@ test('commandcode 预设：月度剩余额度 + 5h/周剩余金额', () => {
   assert.equal(draft.usageFields[0].path, 'credits.windowLimits.fiveHour.cap - credits.windowLimits.fiveHour.used')
   assert.equal(draft.usageFields[1].path, 'credits.windowLimits.weekly.cap - credits.windowLimits.weekly.used')
   assert.equal(draft.usageScale, true)
-  assert.equal(draft.symbol, '$')
+  assert.equal(draft.symbol, '')
   assert.equal(draft.decimals, 2)
-  assert.deepEqual(draft.detailPaths.map((row) => row.label), ['本月额度', '5小时已用', '本周已用', '5小时重置', '本周重置'])
+  assert.deepEqual(draft.detailPaths.map((row) => row.label), ['本月额度', '5小时已用', '7天已用', '5小时重置', '7天重置'])
   assert.equal(draft.detailPaths[3].kind, 'datetime')
   assert.equal(draft.detailPaths[4].kind, 'datetime')
   const result = validateProvider({ ...draft, secret: 'user-test' })

@@ -11,6 +11,7 @@ import { createStore } from '../lib/index.js'
 import { presetDraft } from '../lib/presets.js'
 import { createState, panelData, panelView, providerForm } from '../lib/view.js'
 import { discoverMetrics } from '../lib/discovery.js'
+import { createRunner } from '../lib/query.js'
 
 const kit = path.resolve(process.argv[2] || process.env.DSH_GO_PLUGIN_KIT ||
   path.join(homedir(), '.dsh', 'skills', 'dsh-go-plugin', 'kit'))
@@ -66,6 +67,61 @@ function stressPages (caps) {
     const actions = []
     walk(view, (node) => { if (node.action?.id === 'card-menu') actions.push(node.action.args.id) })
     assert.deepEqual(actions, state.config.providers.slice(state.page * 8, state.page * 8 + 8).map((p) => p.id))
+  }
+}
+
+async function adaptivePages (caps) {
+  const state = createState({ now })
+  const fixtures = [
+    ['/api/usage/token', { data: { object: 'token_usage', total_available: 300000, total_used: 0, user_quota: { total_available: 450000 } } }],
+    ['/v1/usage', { mode: 'unrestricted', remaining: -1, subscription: { daily_usage_usd: 0, weekly_usage_usd: 1.1 } }],
+    ['/summary', { balance_usd_micros: 321987654, total_tokens: 20042, request_count: 141 }],
+    ['/plans', { plan_type: 'plus', rate_limit: { secondary_window: { limit_window_seconds: 604800, used_percent: 80.58 } },
+      additional_rate_limits: Array.from({ length: 24 }, (_, i) => ({ limit_name: 'private-fixture',
+        rate_limit: { primary_window: { used_percent: i, limit_window_seconds: 18000, reset_after_seconds: 500 } } })) }],
+    ['/api/monitor/usage/quota/limit', { data: { limits: [
+      { type: 'TOKENS_LIMIT', number: 5, unit: 3, percentage: 0 },
+      { type: 'TIME_LIMIT', number: 1, unit: 5, percentage: 75 },
+    ] } }],
+    ['/v1/organizations/cost_report', { data: [{ results: [{ amount: '0.001', currency: 'USD' }] }] }],
+    ['/wallets', { wallets: Array.from({ length: 24 }, (_, i) => ({
+      currency: i % 2 ? 'BHD' : 'JPY', balance: 9007199254740000 + i, email: 'private-fixture',
+    })) }],
+    ['/key', { credits: { monthlyCredits: 93, monthlyCreditsGranted: 100,
+      windowLimits: { fiveHour: { cap: 12, used: 2, resetAt: now + 3600000 }, weekly: { cap: 100, used: 7 } } } }],
+  ]
+  for (let i = 0; i < 24; i++) {
+    const id = 'p_' + String(i).padStart(8, '0')
+    const [route, payload] = fixtures[i % fixtures.length]
+    const name = '自适应🔬'.repeat(4) + i
+    const provider = { ...presetDraft('auto'), id, name, url: 'https://test.invalid' + route, secret: 'private-fixture' }
+    state.config.providers.push(provider)
+    const runner = createRunner({ now: () => now, fetchImpl: async (url) => {
+      if (url.endsWith('/api/status')) return Response.json({ quota_per_unit: 100000, quota_display_type: 'USD' })
+      assert.equal(url, provider.url)
+      return Response.json(payload, { headers: {
+        'x-ratelimit-remaining-tokens': '14333', 'x-ratelimit-reset-tokens': '6m0s', 'set-cookie': 'private-fixture',
+      } })
+    } })
+    const result = await runner.queryProvider(provider)
+    assert.equal(result.ok, true, route + ' ' + result.error)
+    if (i % fixtures.length === 3) assert.equal(result.windows.length, 24)
+    state.results[id] = result
+  }
+  const legacy = { components: ['list', 'stack', 'actions'], locale: caps.locale }
+  const simple = { ...caps, components: caps.components.filter(name => name !== 'progress' && name !== 'metric') }
+  for (const [i, provider] of state.config.providers.entries()) {
+    for (const profile of [caps, simple, legacy]) {
+      for (const mode of [{}, { privateMode: true }, { compact: true }, { plainCards: true }]) {
+        const current = { ...state, ...mode, menuId: provider.id, page: Math.floor(i / 8) }
+        const view = panelView(current, profile)
+        const data = panelData(current, profile, { rows: true })
+        verify(view, data, '自动识别分组、菜单与隐私 ' + i)
+        const wire = JSON.stringify({ view, data })
+        assert.doesNotMatch(wire, /private-fixture/)
+        if (mode.privateMode) assert.doesNotMatch(wire, /321\.987654|14,333|19\.42%|9,007,199/)
+      }
+    }
   }
 }
 
@@ -176,6 +232,7 @@ for (const locale of languages) {
   const caps = defaultCaps({ app: '2.3.0', locale })
   templates(caps)
   stressPages(caps)
+  await adaptivePages(caps)
   await exerciseHost(locale)
 }
 console.log('DSH Go panel checks OK', JSON.stringify(stats))

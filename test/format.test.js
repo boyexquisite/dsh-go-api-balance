@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { calendarAt } from './local-time.js'
 import {
   formatAmount,
   formatClock,
@@ -123,15 +124,15 @@ test('formatDetailValue 按 kind 区分金额/计数/日期/文本', () => {
   const unit = { symbol: '¥', divisor: 1, multiplier: 1, decimals: 2 }
   assert.equal(formatDetailValue(unit, 1234.5, 'money'), '¥1,234.50')
   assert.equal(formatDetailValue({ ...unit, symbol: '' }, 1234.5, 'count'), '1,235')
-  assert.equal(formatDetailValue(unit, 1767225600, 'date'), '2026-01-01')
+  assert.equal(formatDetailValue(unit, 1767225600, 'date'), calendarAt(1767225600000))
   assert.equal(formatDetailValue(unit, 'pending', 'text'), 'pending')
   assert.equal(formatDetailValue(unit, null), '—')
   assert.equal(formatDetailValue(unit, '0.5'), '¥0.50')
 })
 
 test('formatDay 接受 ISO 字符串（订阅接口的 resetsAt）', () => {
-  assert.equal(formatDay('2026-11-24T03:00:00.000Z'), '2026-11-24')
-  assert.equal(formatDetailValue({ symbol: '%', divisor: 1, multiplier: 1, decimals: 0 }, '2026-11-24T03:00:00.000Z', 'date'), '2026-11-24')
+  assert.equal(formatDay('2026-11-24T03:00:00.000Z'), calendarAt(Date.parse('2026-11-24T03:00:00.000Z')))
+  assert.equal(formatDetailValue({ symbol: '%', divisor: 1, multiplier: 1, decimals: 0 }, '2026-11-24T03:00:00.000Z', 'date'), calendarAt(Date.parse('2026-11-24T03:00:00.000Z')))
   assert.equal(formatDay('not-a-date'), '—')
 })
 
@@ -155,7 +156,7 @@ test('formatDay 认数字字符串 epoch（秒/毫秒）', () => {
   const at = new Date(2026, 10, 13, 9, 0, 0)
   assert.equal(formatDay(String(Math.floor(at.getTime() / 1000))), '2026-11-13')
   assert.equal(formatDay(String(at.getTime())), '2026-11-13')
-  assert.equal(formatDay('2026-11-13T09:00:00+08:00'), '2026-11-13')
+  assert.equal(formatDay('2026-11-13T09:00:00+08:00'), calendarAt(Date.parse('2026-11-13T09:00:00+08:00')))
 })
 
 test('formatDay：YYYYMMDD / 纯日期按本地日历 / 2001 年前的毫秒', () => {
@@ -174,4 +175,13 @@ test('formatDetailValue count 不把布尔值显示成 1', () => {
   assert.equal(formatDetailValue({}, true, 'count'), '—')
   assert.equal(formatDetailValue({}, 12, 'count'), '12')
   assert.equal(formatDetailValue({}, '12', 'count'), '12')
+})
+
+test('精度边界：十进制半分、负数、正负零和非零小额下溢', () => {
+  assert.equal(formatAmount(provider(), 1.005), '¥1.01')
+  assert.equal(formatAmount(provider(), -2.675), '-¥2.68')
+  assert.equal(formatAmount(provider(), -0), '¥0.00')
+  assert.equal(formatAmount(provider({ divisor: 1e6 }), Number.MIN_VALUE), '—')
+  assert.equal(formatAmount(provider({ divisor: 1e6 }), -Number.MIN_VALUE), '—')
+  assert.equal(scaledAmount(provider({ divisor: 1e6 }), 0), 0)
 })

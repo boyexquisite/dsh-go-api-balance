@@ -166,7 +166,7 @@ test('MiMo 只合并同一钱包的现金和赠金，保留不完整的分项，
   assert.equal(result.details[0].value, 1.25)
   assert.deepEqual(result.wallets, [
     { currency: 'CNY', balance: null, cash: 100 },
-    { currency: 'USD', balance: 4.25, cash: 1.25, gift: 3, credit: 50, frozen: 0 },
+    { currency: 'USD', balance: 4.25, cash: 1.25, gift: 3, credit: 50, frozen: 0, includingCredit: 54.25 },
     { currency: 'CNY', balance: 24, cash: 20, gift: 4 },
   ])
   assert.deepEqual(result.partial, ['wallets'])

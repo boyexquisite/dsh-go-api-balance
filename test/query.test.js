@@ -1132,7 +1132,7 @@ test('resolveUnit CNY/CUSTOM：非法汇率（0/负数/NaN/非数字）判定为
 })
 
 test('resolveUnit TOKENS：不换算、无符号', async () => {
-  const impl = statusOnlyFetch(statusBody({ quota_display_type: 'TOKENS' }))
+  const impl = statusOnlyFetch(statusBody({ quota_display_type: 'TOKENS', display_in_currency: false }))
   const unit = await resolveUnit(
     { url: 'https://unit-tokens.example/api/user/self' },
     { fetchImpl: impl },
@@ -1140,21 +1140,20 @@ test('resolveUnit TOKENS：不换算、无符号', async () => {
   assert.deepEqual(unit, { divisor: 1, multiplier: 1, symbol: '', decimals: 0 })
 })
 
-test('resolveUnit display_in_currency=false 按 TOKENS 处理', async () => {
+test('resolveUnit 货币开关和美元类型冲突不做换算', async () => {
   const impl = statusOnlyFetch(statusBody({ display_in_currency: false, quota_display_type: 'USD' }))
   const unit = await resolveUnit(
     { url: 'https://unit-tokens-false.example/api/user/self' },
     { fetchImpl: impl },
   )
-  assert.deepEqual(unit, { divisor: 1, multiplier: 1, symbol: '', decimals: 0 })
+  assert.equal(unit, null)
 })
 
-test('resolveUnit 缺字段回退：qpu 500000、汇率缺失判单位未知、支持根级 data', async () => {
-  // 2026-11-27 全检 P1：汇率字段缺失/非法不再用 1 冒充；qpu 缺失仍回落 500000。
+test('resolveUnit 缺少可信的除数或汇率时不做换算，支持根级 data', async () => {
   const missingQpu = statusOnlyFetch({ display_in_currency: true, quota_display_type: 'CUSTOM', custom_currency_exchange_rate: 2 })
   assert.deepEqual(
     await resolveUnit({ url: 'https://unit-missing-qpu.example/api/user/self' }, { fetchImpl: missingQpu }),
-    { divisor: 500000, multiplier: 2, symbol: '', decimals: 2 },
+    null,
   )
 
   const noRate = statusOnlyFetch({ display_in_currency: true, quota_display_type: 'CNY', quota_per_unit: 'abc' })
@@ -1192,11 +1191,11 @@ test('resolveUnit 缺 display type 且 display_in_currency=false → TOKENS', as
   )
 })
 
-test('resolveUnit 缺 display type 且 display_in_currency 缺失 → USD 兜底', async () => {
+test('resolveUnit 缺少显示类型和货币开关不猜美元', async () => {
   const impl = statusOnlyFetch({ quota_per_unit: 100000 })
   assert.deepEqual(
     await resolveUnit({ url: 'https://unit-oneapi-undefined.example/api/user/self' }, { fetchImpl: impl }),
-    { divisor: 100000, multiplier: 1, symbol: '$', decimals: 2 },
+    null,
   )
 })
 
@@ -1441,7 +1440,7 @@ test('queryProvider：非 autoUnit 的 Result.unit 恒为 null', async () => {
 
 test('queryAll：autoUnit newapi 的 Result 各自带 unit', async () => {
   const calls = []
-  const impl = unitAwareFetch(statusBody({ quota_display_type: 'TOKENS' }), calls)
+  const impl = unitAwareFetch(statusBody({ quota_display_type: 'TOKENS', display_in_currency: false }), calls)
   const runner = createRunner({ fetchImpl: impl, now: () => UNIT_NOW })
   const results = await runner.queryAll([
     autoUnitNewApiProvider({ id: 'p_unit0001' }),
@@ -1734,8 +1733,8 @@ test('OpenAI 花费全链路：占位符替换 + 嵌套数组求和', async () =
     }
     return responseOf(200, {
       data: [
-        { results: [{ amount: { value: 0.5 } }, { amount: { value: 1.25 } }] },
-        { results: [{ amount: { value: 2 } }] },
+        { results: [{ amount: { value: 0.5, currency: 'usd' } }, { amount: { value: 1.25, currency: 'usd' } }] },
+        { results: [{ amount: { value: 2, currency: 'usd' } }] },
       ],
     })
   })
@@ -1743,12 +1742,13 @@ test('OpenAI 花费全链路：占位符替换 + 嵌套数组求和', async () =
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
   assert.equal(result.balance, null)
-  assert.deepEqual(result.usage, [{ label: '本月花费', value: 3.75 }])
-  // 同一个 Admin key 追加的 token 用量
-  assert.deepEqual(result.extra, [
-    { label: '本月输入 Token（含缓存）', value: 1500, kind: 'count' },
-    { label: '本月输出 Token', value: 300, kind: 'count' },
-    { label: '本月请求数', value: 5, kind: 'count' },
+  assert.equal(result.ledger, 'openai')
+  assert.equal(result.monthly, true)
+  assert.deepEqual(result.metrics, [
+    { key: 'cost', value: 3.75, unit: 'USD', group: '' },
+    { key: 'inputTokens', value: 1500, unit: 'tokens', group: '' },
+    { key: 'outputTokens', value: 300, unit: 'tokens', group: '' },
+    { key: 'requests', value: 5, unit: 'calls', group: '' },
   ])
   const parsed = new URL(impl.calls[0].url)
   assert.equal(parsed.searchParams.get('start_time'), String(Math.floor(monthStart / 1000)))
@@ -1792,13 +1792,14 @@ test('Claude 花费全链路：x-api-key + anthropic-version + ISO 月份 + 分�
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
   assert.equal(result.balance, null)
-  assert.deepEqual(result.usage, [{ label: '本月花费（不含今日）', value: 150 }])
-  assert.equal(provider.divisor, 100)
-  assert.deepEqual(result.extra, [
-    { label: '本月输入 Token', value: 2000, kind: 'count' },
-    { label: '本月输出 Token', value: 400, kind: 'count' },
-    { label: '缓存读 Token', value: 8000, kind: 'count' },
-    { label: '缓存写 Token', value: 500, kind: 'count' },
+  assert.equal(result.ledger, 'anthropic')
+  assert.equal(provider.divisor, 100, '兼容旧版按美分存的缓存')
+  assert.deepEqual(result.metrics, [
+    { key: 'cost', value: 1.5, unit: 'USD', group: '' },
+    { key: 'inputTokens', value: 2000, unit: 'tokens', group: '' },
+    { key: 'outputTokens', value: 400, unit: 'tokens', group: '' },
+    { key: 'cachedTokens', value: 8000, unit: 'tokens', group: '' },
+    { key: 'cacheWriteTokens', value: 500, unit: 'tokens', group: '' },
   ])
   const parsed = new URL(impl.calls[0].url)
   assert.equal(parsed.searchParams.get('starting_at'), isoOf(utcMonthStart))
@@ -2068,7 +2069,7 @@ test('不安全地址的用量/附加请求会被静默跳过', async () => {
 
 // ---------- Codex 订阅额度 ----------
 
-test('openai-codex：复用 DSH OAuth 凭据读取 5 小时/周额度，不保存令牌', async () => {
+test('openai-codex：复用 DSH OAuth 凭据读取主次额度，未知时长不猜测、不保存令牌', async () => {
   const now = 1700000000000
   const impl = recordingFetch(() => responseOf(200, {
     plan_type: 'plus',
@@ -2086,15 +2087,12 @@ test('openai-codex：复用 DSH OAuth 凭据读取 5 小时/周额度，不保�
   provider.url = 'https://attacker.example/collect'
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
-  assert.equal(result.balance, 98)
-  assert.deepEqual(result.usage, [
-    { label: '5小时剩余%', value: 98 },
-    { label: '本周剩余%', value: 100 },
+  assert.equal(result.balance, null)
+  assert.deepEqual(result.windows, [
+    { scope: 'primary', value: 98, reset: 1700003600 },
+    { scope: 'secondary', value: 100, reset: 1700600000 },
   ])
-  assert.deepEqual(result.details.slice(0, 2), [
-    { label: '套餐', value: 'plus', kind: 'text' },
-    { label: '5小时重置', value: 1700003600, kind: 'datetime' },
-  ])
+  assert.deepEqual(result.details, [{ label: '套餐', value: 'plus', kind: 'text' }])
   assert.equal(impl.calls[0].url, 'https://chatgpt.com/backend-api/wham/usage')
   assert.equal(impl.calls[0].init.headers.Authorization, 'Bearer oauth-secret')
   assert.equal(impl.calls[0].init.headers['ChatGPT-Account-Id'], 'account-123')
@@ -2154,17 +2152,15 @@ test('opencode-go：百分比转剩余，重置时间作为日期明细', async 
   const provider = validateProvider({ ...presetDraft('opencode-go'), secret: 'sk-open' }).provider
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
-  assert.equal(result.balance, 48)
-  assert.deepEqual(result.usage, [
-    { label: '本周剩余%', value: 80 },
-    { label: '本月剩余%', value: 39 },
+  assert.equal(result.balance, null)
+  assert.deepEqual(result.windows, [
+    { scope: 'rolling', seconds: 18000, value: 48, reset: Date.parse('2026-11-24T03:00:00.000Z') / 1000 },
+    { scope: 'week', seconds: 604800, value: 80, reset: Date.parse('2026-11-24T00:00:00.000Z') / 1000 },
+    { scope: 'month', value: 39, reset: Date.parse('2026-12-01T00:00:00.000Z') / 1000 },
   ])
-  assert.equal(result.details[0].label, '5小时重置')
-  assert.equal(result.details[0].value, '2026-11-24T03:00:00.000Z')
-  assert.equal(result.details[0].kind, 'datetime', '2026-11-28 P2-3：重置时间要带时分')
 })
 
-test('commandcode：月度剩余额度 + 5h/周剩余金额', async () => {
+test('commandcode：月度剩余额度 + 5 小时/7 天剩余积分', async () => {
   const impl = recordingFetch(() => responseOf(200, {
     credits: {
       monthlyCredits: 63.03,
@@ -2179,18 +2175,19 @@ test('commandcode：月度剩余额度 + 5h/周剩余金额', async () => {
   const provider = validateProvider({ ...presetDraft('commandcode'), secret: 'user-key' }).provider
   const result = await runner.queryProvider(provider)
   assert.equal(result.ok, true)
-  assert.equal(result.balance, 63.03)
-  assert.deepEqual(result.usage, [
-    { label: '5小时剩余', value: 14 - 0.59 },
-    { label: '本周剩余', value: 35 - 0.59 },
+  assert.equal(result.balance, null)
+  assert.deepEqual(result.metrics, [
+    { key: 'remaining', value: 63.03, unit: 'points', group: 'month' },
+    { key: 'total', value: 100, unit: 'points', group: 'month' },
+    { key: 'remaining', value: 14 - 0.59, unit: 'points', group: '5h' },
+    { key: 'used', value: 0.59, unit: 'points', group: '5h' },
+    { key: 'total', value: 14, unit: 'points', group: '5h' },
+    { key: 'resetAt', value: 1794000000, unit: '', group: '5h' },
+    { key: 'remaining', value: 35 - 0.59, unit: 'points', group: '7d' },
+    { key: 'used', value: 0.59, unit: 'points', group: '7d' },
+    { key: 'total', value: 35, unit: 'points', group: '7d' },
+    { key: 'resetAt', value: 1794500000, unit: '', group: '7d' },
   ])
-  assert.deepEqual(result.details.slice(0, 3), [
-    { label: '本月额度', value: 100 },
-    { label: '5小时已用', value: 0.59 },
-    { label: '本周已用', value: 0.59 },
-  ])
-  assert.equal(result.details[3].kind, 'datetime')
-  assert.equal(result.details[4].kind, 'datetime')
 })
 
 // ---------- v0.6.1 审计修复 ----------

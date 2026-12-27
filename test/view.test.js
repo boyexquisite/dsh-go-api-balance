@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { calendarAt } from './local-time.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -2355,7 +2356,7 @@ test('面板：订阅附加信息显示为卡片一行 + 菜单信息行', () =>
   const view = panelView(state, FULL_CAPS)
   const fields = nodesOfType(view, 'metric')
   assert.ok(fields.some((field) => field.label === '订阅剩余' && field.value === '¥1.20'))
-  assert.ok(fields.some((field) => field.label === '订阅到期' && field.value === '2026-01-01'))
+  assert.ok(fields.some((field) => field.label === '订阅到期' && field.value === calendarAt(1767225600000)))
 
   state.menuId = provider.id
   const menuView = panelView(state, FULL_CAPS)
@@ -2607,7 +2608,7 @@ test('OpenCode Go：卡片显示剩余百分比，菜单显示重置日期', () 
   state.menuId = provider.id
   const json = JSON.stringify(panelView(state, FULL_CAPS))
   assert.ok(json.includes('5小时重置'))
-  assert.ok(json.includes('2026-11-24'))
+  assert.ok(json.includes(calendarAt(Date.parse('2026-11-24T03:00:00.000Z'))))
 })
 
 test('actions: Codex 预设从 DSH 凭据读取额度且令牌不落盘', async (t) => {
@@ -2635,8 +2636,8 @@ test('actions: Codex 预设从 DSH 凭据读取额度且令牌不落盘', async 
       return response(200, {
         plan_type: 'plus',
         rate_limit: {
-          primary_window: { used_percent: 2, reset_at: FIXED_NOW / 1000 + 3600 },
-          secondary_window: { used_percent: 0, reset_at: FIXED_NOW / 1000 + 86400 },
+          primary_window: { used_percent: 2, limit_window_seconds: 18000, reset_at: FIXED_NOW / 1000 + 3600 },
+          secondary_window: { used_percent: 0, limit_window_seconds: 604800, reset_at: FIXED_NOW / 1000 + 86400 },
         },
       })
     },
@@ -2659,16 +2660,15 @@ test('actions: Codex 预设从 DSH 凭据读取额度且令牌不落盘', async 
   const data = panelData(store.state, FULL_CAPS)
   assert.equal(data.cards[0].name, 'Codex')
   assert.equal(data.cards[0].balance, '98%')
-  assert.equal(data.cards[0].usage0.label, '5小时剩余%')
-  assert.equal(data.cards[0].usage0.value, '98')
+  assert.equal(data.cards[0].usage0, null, '窗口只在 quota 中显示一次')
   assert.deepEqual(data.cards[0].quota, [
-    { label: '5小时剩余', value: '98%', tone: 'good' },
-    { label: '本周剩余', value: '100%', tone: 'good' },
+    { label: '5 小时剩余', value: '98%', tone: 'good' },
+    { label: '7 天剩余', value: '100%', tone: 'good' },
   ])
   const card = panelView(store.state, FULL_CAPS).children[0]
   assert.equal(nodesOfType(card, 'metric').length, 0, 'Codex 不再单挂大号百分比')
   const quotaRows = nodesOfType(card, 'progress')
-  assert.deepEqual(quotaRows.map((node) => [node.label, node.value]), [['5小时剩余', 98], ['本周剩余', 100]])
+  assert.deepEqual(quotaRows.map((node) => [node.label, node.value]), [['5 小时剩余', 98], ['7 天剩余', 100]])
   assert.ok(quotaRows.every((node) => node.max === 100))
   assert.equal(nodesOfType(card, 'row').length, 1)
   assert.ok(fetchCalls >= 1)
@@ -2744,7 +2744,7 @@ test('actions: save opencode-go / commandcode 走固定预设', async (t) => {
   assert.equal(saved[0].balancePath, '100 - usage.rolling.percent')
   assert.equal(saved[1].preset, 'commandcode')
   assert.equal(saved[1].url, 'https://api.commandcode.ai/alpha/billing/credits')
-  assert.equal(saved[1].symbol, '$')
+  assert.equal(saved[1].symbol, '')
 })
 
 // ---------- v0.7.0 审计修复 ----------

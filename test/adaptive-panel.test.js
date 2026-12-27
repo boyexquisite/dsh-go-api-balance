@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { calendarAt } from './local-time.js'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -306,7 +307,7 @@ test('订阅百分比区分已用与剩余，缺失的窗口、时间戳、金�
   assert.equal(bar.value, 100)
   assert.match(bar.label, /7 天.*已用/)
   assert.equal(bar.tone, 'bad')
-  assert.match(bar.caption, /100%.*2026-12-26/)
+  assert.equal(bar.caption, '100% · ' + calendarAt(now + 120000, true))
   assert.doesNotMatch(visible, /5 小时|账户余额|可用余额|—/)
   const validZero = checkBindingsAndSize(automatic({ weekly: { remaining_percent: 0 } }))
   assert.equal(nodes(validZero.view, 'progress')[0].value, 0)
@@ -317,7 +318,7 @@ test('订阅百分比区分已用与剩余，缺失的窗口、时间戳、金�
   const only = nodes(checkBindingsAndSize(secondary).resolved, 'progress')
   assert.equal(only.length, 1)
   assert.equal(only[0].value, 28)
-  assert.match(only[0].caption, /28%.*2027/)
+  assert.equal(only[0].caption, '28% · ' + calendarAt(1798823100000, true))
 })
 
 test('OpenRouter 区分密钥限额与花费，OpenKodo 无时间窗时不造窗口', () => {
