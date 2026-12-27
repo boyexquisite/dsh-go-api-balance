@@ -207,8 +207,8 @@ test('回归：舍入到零的负值（超额一点点）不显示成 -0', () =>
   // 100 - used_percent 在超额 0.04% 时就是 -0.04：以前 decimals=0 显示 -0%
   assert.equal(formatAmount({ symbol: '%', decimals: 0 }, 100 - 100.04), '>-0.1%')
   assert.equal(formatAmount({ symbol: '%', decimals: 2 }, 100 - 100.04), '-0.04%')
-  assert.equal(formatUsage({ symbol: '$' }, { value: -0.4, kind: 'amount', decimals: 0 }, 'zh-CN'), '0')
-  assert.equal(formatUsage({ symbol: '$' }, { value: -0.001, kind: 'amount', decimals: 2 }, 'zh-CN'), '0')
+  assert.equal(formatUsage({ symbol: '$' }, { value: -0.4, kind: 'amount', decimals: 0 }, 'zh-CN'), '-0.4')
+  assert.equal(formatUsage({ symbol: '$' }, { value: -0.001, kind: 'amount', decimals: 2 }, 'zh-CN'), '-0.001')
   assert.equal(formatUsage({ symbol: '%' }, { value: -0.04, kind: 'percent' }, 'zh-CN'), '>-0.1')
   // 正负对称：正方向的 <0.1 在负方向要有对应的 >-0.1，不能一边哨兵一边 -0
   assert.equal(formatUsage({ symbol: '%' }, { value: 0.04, kind: 'percent' }, 'zh-CN'), '<0.1')

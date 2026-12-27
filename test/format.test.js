@@ -142,8 +142,12 @@ test('formatAmount：百分比符号后置', () => {
 
 test('formatAmount：>=1e21 不出 undefined，负零归一', () => {
   assert.equal(formatAmount(provider(), 1e21), '¥1.00e+21')
-  assert.equal(formatAmount(provider(), -0.001), '¥0.00')
-  assert.equal(formatAmount(provider(), -0.004), '¥0.00')
+  assert.equal(formatAmount(provider(), -0), '¥0.00')
+  assert.equal(formatAmount(provider(), -0.001), '-¥0.001')
+  assert.equal(formatAmount(provider(), -0.004), '-¥0.004')
+  assert.equal(formatAmount(provider(), 0.000001), '¥0.000001')
+  assert.equal(formatAmount(provider(), 1e-10), '¥1e-10')
+  assert.equal(formatUsage({}, { kind: 'amount', value: -0.00000000034 }), '-3.4e-10')
   assert.equal(formatAmount(provider(), -1e21), '-¥1.00e+21')
 })
 

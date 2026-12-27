@@ -398,10 +398,10 @@ test('panelView: v2 根节点、无 minApp、自定义表单两页签与必填�
 
 test('panelView: 添加向导只列主流服务类型（list 行内 choose-template，取消可收起）', () => {
   const view = panelView(freshState({ pickTemplate: true }), FULL_CAPS)
-  assert.deepEqual(childrenTypes(view), ['emptyState', 'text', 'list', 'actions', 'actions'])
+  assert.deepEqual(childrenTypes(view), ['text', 'list', 'actions'])
   const cancelRow = view.children.filter((child) => child.type === 'actions')[0]
-  assert.deepEqual(cancelRow.items.map((item) => item.action), ['form-cancel'], '类型列表下要有取消出口')
-  assert.deepEqual(cancelRow.items.map((item) => item.label), [words('zh').cancel])
+  assert.deepEqual(cancelRow.items.map((item) => item.action), ['quick-start', 'form-cancel'])
+  assert.deepEqual(cancelRow.items.map((item) => item.label), [words('zh').autoTitle, words('zh').cancel])
   const list = view.children.find((child) => child.type === 'list')
   assert.equal(list.items.length, 9)
   assert.deepEqual(list.items.map((item) => item.action), [
@@ -430,7 +430,7 @@ test('panelView: 添加向导只列主流服务类型（list 行内 choose-templ
   assert.ok(!JSON.stringify(view).includes('"form"'), '选类型阶段不出表单')
 
   const withProvider = stateWithProvider({ pickTemplate: true })
-  assert.deepEqual(childrenTypes(panelView(withProvider, FULL_CAPS)), ['stack', 'text', 'list', 'actions', 'actions'])
+  assert.deepEqual(childrenTypes(panelView(withProvider, FULL_CAPS)), ['text', 'list', 'actions'])
 })
 
 test('panelView: AIHubMix 询问名称/接口地址/Manage Key/启用状态', () => {
@@ -622,6 +622,7 @@ test('列表副标题：拼最多 2 项用量，整行 ≤60 字，无用量保�
     usage: [{ label: '近7天 请求', value: 6837 }],
   })
   assert.ok(panelData(failed, FULL_CAPS).rows[0].subtitle.includes('6,837'))
+  assert.equal(Object.hasOwn(panelData(failed, FULL_CAPS).rows[0], 'trailing'), false)
 
   const longLabel = stateWithProvider()
   longLabel.results.p_abc12345 = makeResult('p_abc12345', {
@@ -794,7 +795,7 @@ function bottomActions (view) {
   return last
 }
 
-test('布局顺序：空状态/卡片 → 测试结果 → 向导/表单 → 底部 actions（无总余额/列表）', () => {
+test('布局顺序：正常时卡片和全局动作，添加和编辑时只展示当前表单', () => {
   const empty = panelView(freshState(), FULL_CAPS)
   assert.deepEqual(childrenTypes(empty), ['emptyState', 'actions'])
   assert.ok(!JSON.stringify(empty).includes('"metric"'))
@@ -813,34 +814,33 @@ test('布局顺序：空状态/卡片 → 测试结果 → 向导/表单 → 底
   assert.deepEqual(childrenTypes(panelView(tested, FULL_CAPS)), ['stack', 'actions'], '测试结果块已移除')
 
   const picking = stateWithProvider({ pickTemplate: true })
-  assert.deepEqual(childrenTypes(panelView(picking, FULL_CAPS)), ['stack', 'text', 'list', 'actions', 'actions'])
+  assert.deepEqual(childrenTypes(panelView(picking, FULL_CAPS)), ['text', 'list', 'actions'])
 
   const form = stateWithProvider({ formOpen: true })
   form.form = providerForm(form.config.providers[0])
   const formView = panelView(form, FULL_CAPS)
-  assert.deepEqual(childrenTypes(formView), ['stack', 'text', 'form', 'actions', 'actions'])
-  assert.deepEqual(formView.children.at(-2).items.map((item) => item.action), ['form-cancel'])
-  assert.deepEqual(bottomActions(formView).items.map((item) => item.action), ['refresh', 'add'])
+  assert.deepEqual(childrenTypes(formView), ['text', 'form', 'actions'])
+  assert.deepEqual(bottomActions(formView).items.map((item) => item.action), ['form-cancel'])
 
   const formEmpty = panelView(freshState({ formOpen: true }), FULL_CAPS)
-  assert.deepEqual(childrenTypes(formEmpty), ['emptyState', 'form', 'actions', 'actions'])
-  assert.deepEqual(bottomActions(formEmpty).items.map((item) => item.action), ['refresh', 'add'])
+  assert.deepEqual(childrenTypes(formEmpty), ['form', 'actions'])
+  assert.deepEqual(bottomActions(formEmpty).items.map((item) => item.action), ['form-cancel'])
 })
 
-test('卡片标题：名称是加粗浅紫文本，状态行 list 带 card-menu（右侧系统箭头）', () => {
+test('卡片标题：名称、图标、状态和菜单在同一行，主题跟随 App', () => {
   const view = panelView(stateWithProvider(), FULL_CAPS)
   const card = view.children[0]
   assert.equal(nodesOfType(card, 'chips').length, 0, '不再用 chips')
   assert.equal(nodesOfType(card, 'actions').length, 0)
   assert.equal(nodesOfType(card, 'grid').length, 0)
-  const nameText = nodesOfType(card, 'text')[0]
-  assert.equal(nameText.text, 'DeepSeek')
-  assert.deepEqual(nameText.style, { size: 'subtitle', weight: 'bold', color: '#8B5CF6' })
+  assert.equal(card.style.card, 'tinted')
+  assert.equal(card.style.background, '#3285EE')
+  assert.equal(card.style.gap, 'S')
   const statusList = nodesOfType(card, 'list')[0]
   assert.ok(statusList, '缺少状态行 list')
   assert.equal(statusList.items.length, 1)
   assert.deepEqual(statusList.items[0], {
-    title: { $: 'data.cards[0].status' },
+    title: 'DeepSeek', icon: 'wallet', trailing: { $: 'data.cards[0].status' },
     action: { id: 'card-menu', args: { id: 'p_abc12345' } },
   })
   assert.equal(collectInputs(view).length, 0, '卡片不再产生 input')
@@ -849,28 +849,27 @@ test('卡片标题：名称是加粗浅紫文本，状态行 list 带 card-menu�
   const two = stateWithProvider()
   two.config.providers.push(makeProvider({ id: 'p_def67890', name: '第二家' }))
   const twoCards = panelView(two, FULL_CAPS).children.filter((child) => child.type === 'stack')
-  assert.deepEqual(twoCards.map((child) => nodesOfType(child, 'text')[0].text), ['DeepSeek', '第二家'])
+  assert.deepEqual(twoCards.map((child) => nodesOfType(child, 'list')[0].items[0].title), ['DeepSeek', '第二家'])
   assert.deepEqual(twoCards.map((child) => nodesOfType(child, 'list')[0].items[0].action.args.id), ['p_abc12345', 'p_def67890'])
 
   // 表单打开时状态行不可点
   const form = stateWithProvider({ formOpen: true })
   form.form = providerForm(form.config.providers[0])
   const formView = panelView(form, FULL_CAPS)
-  const cardInForm = formView.children.find((child) => child.type === 'stack')
-  const statusInForm = nodesOfType(cardInForm, 'list')[0].items[0]
-  assert.equal(Object.hasOwn(statusInForm, 'action'), false)
-  assert.equal(statusInForm.title.$, 'data.cards[0].status')
+  assert.equal(nodesOfType(formView, 'list').length, 0)
+  assert.equal(JSON.stringify(formView).includes('card-menu'), false)
 })
 
-test('卡片菜单：明细信息行在上，[编辑][删除 tone bad] 在下', () => {
+test('卡片菜单：原有明细不重复展示，提供单卡刷新、编辑和删除', () => {
   const state = stateWithProvider({ menuId: 'p_abc12345' })
   const card = panelView(state, FULL_CAPS).children[0]
   const lists = nodesOfType(card, 'list')
   assert.equal(lists.length, 2, '标题行 + 菜单 list')
+  assert.equal(nodesOfType(card, 'metric')[1].value, '¥1,000.00')
   assert.deepEqual(lists[1].items, [
-    { title: '充值余额', trailing: '¥1,000.00' },
-    { title: words('zh').edit, action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
-    { title: words('zh').delete, tone: 'bad', action: { id: 'card-delete', args: { id: 'p_abc12345' } } },
+    { title: words('zh').refreshOne, icon: 'refresh', action: { id: 'card-refresh', args: { id: 'p_abc12345' } } },
+    { title: words('zh').edit, icon: 'edit', action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
+    { title: words('zh').delete, icon: 'delete', tone: 'bad', action: { id: 'card-delete', args: { id: 'p_abc12345' } } },
   ])
   const other = stateWithProvider()
   other.config.providers.push(makeProvider({ id: 'p_def67890', name: '第二家' }))
@@ -908,25 +907,20 @@ test('卡片内容：名称/余额/用量/状态；失败 callout；不再有 ke
   assert.ok(!json.includes('"keyValue"'), '卡片里不再有 keyValue 详情')
   assert.ok(!json.includes('服务详情'))
   const card = view.children[0]
-  const texts = nodesOfType(card, 'text')
-  assert.equal(texts.length, 3, '名称 / 余额 / 明细行（状态在 list 行里）')
-  assert.equal(texts[0].text, 'DeepSeek')
-  assert.equal(texts[1].text.$, 'data.cards[0].balance')
-  assert.equal(texts[1].style.weight, 'bold')
-  assert.ok(texts[2].text.includes('充值余额'), '卡片上显示明细行')
-  assert.equal(texts[2].style.size, 'caption')
   const statusRow = nodesOfType(card, 'list')[0].items[0]
-  assert.equal(statusRow.title.$, 'data.cards[0].status')
+  assert.equal(statusRow.title, 'DeepSeek')
+  assert.equal(statusRow.trailing.$, 'data.cards[0].status')
   const metrics = nodesOfType(card, 'metric')
-  assert.equal(metrics.length, 2, '两个用量 metric 并排')
-  assert.deepEqual(metrics.map((metric) => metric.label.$), [
-    'data.cards[0].usage0.label',
-    'data.cards[0].usage1.label',
+  assert.equal(metrics.length, 3, '主指标下方两个用量 metric 并排')
+  assert.equal(metrics[0].value.$, 'data.cards[0].balance')
+  assert.equal(metrics[0].style.weight, 'bold')
+  assert.equal(metrics[0].style.size, 'display')
+  assert.deepEqual(metrics.slice(1).map(({ label, value }) => [label, value]), [
+    ['近7天 Token', '15.5亿'], ['近7天 请求', '6,837'],
   ])
-  assert.deepEqual(metrics.map((metric) => metric.value.$), [
-    'data.cards[0].usage0.value',
-    'data.cards[0].usage1.value',
-  ])
+  state.menuId = 'p_abc12345'
+  const expanded = panelView(state, FULL_CAPS).children[0]
+  assert.deepEqual(nodesOfType(expanded, 'list')[1].items, [{ title: '充值余额', trailing: '¥1,000.00' }])
   const row = nodesOfType(card, 'row')[0]
   assert.equal(row.style.columns, 'equal')
   assert.deepEqual(row.children.map((child) => child.type), ['metric', 'metric'])
@@ -935,13 +929,14 @@ test('卡片内容：名称/余额/用量/状态；失败 callout；不再有 ke
   const oneUsage = stateWithProvider()
   oneUsage.config.providers[0].usageUrl = 'https://relay.example.com/api/data/self'
   oneUsage.config.providers[0].usageFields = [{ label: '近7天 Token', path: 'token_used' }]
-  oneUsage.results.p_abc12345 = makeResult('p_abc12345', { usage: [{ label: '近7天 Token', value: 1554060713 }] })
+  oneUsage.results.p_abc12345 = makeResult('p_abc12345', { details: [], usage: [{ label: '近7天 Token', value: 1554060713 }] })
   const oneCard = panelView(oneUsage, FULL_CAPS).children[0]
-  assert.equal(nodesOfType(oneCard, 'metric').length, 1)
+  assert.equal(nodesOfType(oneCard, 'metric').length, 2)
   assert.equal(nodesOfType(oneCard, 'row').length, 0)
 
   const noUsage = stateWithProvider()
-  assert.equal(nodesOfType(panelView(noUsage, FULL_CAPS).children[0], 'metric').length, 0, '没配用量就不显示 metric')
+  noUsage.results.p_abc12345.details = []
+  assert.equal(nodesOfType(panelView(noUsage, FULL_CAPS).children[0], 'metric').length, 1, '主指标外不画空槽')
 
   const failed = stateWithProvider()
   failed.results.p_abc12345 = makeResult('p_abc12345', { ok: false, balance: null, error: '密钥或令牌无效' })
@@ -1123,7 +1118,7 @@ test('apply: 面板 data 首帧同步 emit 缓存，不联网', async (t) => {
   await new Promise((resolve) => setImmediate(resolve))
   assert.ok(panelEmits.length >= 2, '缓存加载后应再 emit 一次')
   assert.equal(panelEmits.at(-1).cards.length, 1)
-  assert.equal(Object.hasOwn(panelEmits.at(-1), 'rows'), false, 'v2 数据不带 v1 rows')
+  assert.equal(panelEmits.at(-1).rows.length, 1, '完整快照保留旧版行摘要')
   assert.equal(fetchCalls, 0, '首帧不应联网')
   cancel()
 })
@@ -1353,8 +1348,10 @@ test('actions: save 成功落盘、清空表单、toast 已保存', async (t) =>
   assert.equal(saved.providers[0].secret, 'sk-test-secret-abcdef')
   assert.equal(store.state.formOpen, false)
   const patch = effects.find((effect) => effect.type === 'patch')
-  assert.equal(patch.data.cards.length, 1)
-  assert.equal(patch.data.cards[0].name, '我的服务')
+  assert.equal(Object.hasOwn(patch.data, 'cards'), false)
+  assert.equal(Object.hasOwn(patch.data, 'rows'), false)
+  assert.equal(store.panelData(FULL_CAPS).cards.length, 1)
+  assert.equal(store.panelData(FULL_CAPS).cards[0].name, '我的服务')
 })
 
 test('actions: 两个面板并发保存被串行化，两家的配置都落盘（不 last-write-wins）', async (t) => {
@@ -1414,6 +1411,8 @@ test('actions: save 解析 usageFieldsText、透传 usage 字段并落盘', asyn
   const store = apply(ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, { data: { balance: 1 } }) })
   await store.ensureReady()
   await store.actions.add({}, { locale: 'zh-CN' })
+  await store.actions['other-templates']({}, {})
+  await store.actions['choose-template']({}, { value: { preset: 'custom' } })
   const usageUrl = 'https://relay.example.com/api/data/self?start_timestamp={7d}&end_timestamp={now}'
   const effects = await store.actions.save({}, {
     locale: 'zh-CN',
@@ -1532,8 +1531,9 @@ test('actions: refresh 用 pending + patch/toast，signal 取消立即返回空'
   assert.equal(fetchCalls, 1)
   assert.equal(seenAuthorization, `Bearer ${provider.secret}`)
   assert.deepEqual(effectTypes(effects), ['patch', 'toast'])
-  assert.equal(effects[0].data.cards[0].balance, '¥12.50')
-  assert.equal(effects[0].data.cards[0].status, '成功 · 09:12')
+  assert.deepEqual(Object.keys(effects[0].data), ['formOpen'])
+  assert.equal(store.panelData(FULL_CAPS).cards[0].balance, '¥12.50')
+  assert.equal(store.panelData(FULL_CAPS).cards[0].status, '成功 · 09:12')
   assert.equal(effects[1].text, '已更新 1 家')
   assert.ok(!JSON.stringify(effects).includes(provider.secret))
 })
@@ -1805,7 +1805,7 @@ test('actions: 编辑旧 newapi（url 带 /v1）反推根地址，保存即修�
 
 // ---------- v1.4：卡片预算 ----------
 
-test('卡片预算：服务很多时按节点预算截断并给提示，data.cards 仍与 providers 同序', () => {
+test('卡片预算：每页 8 家都能访问，data.cards 仍与 providers 同序', () => {
   const state = freshState()
   for (let index = 0; index < 24; index++) {
     state.config.providers.push(makeProvider({
@@ -1825,17 +1825,10 @@ test('卡片预算：服务很多时按节点预算截断并给提示，data.car
   const stats = viewStats(view)
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
   assert.ok(Buffer.byteLength(JSON.stringify(view)) <= 32768)
-  const cardCount = view.children.filter((child) => child.type === 'stack' && child.style && child.style.card === 'surface').length
-  // 2026-11-28 起按页显示（每页最多 8 家），超出节点预算的仍在页内截断并给提示。
-  assert.ok(cardCount > 0 && cardCount <= 8, `显示 ${cardCount} 张卡片`)
-  const last = view.children.at(-1)
-  assert.equal(last.type, 'actions')
-  const hint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('未显示'))
-  if (cardCount < 8) {
-    assert.ok(hint, '页内被预算挡掉的服务要给一行提示')
-  } else {
-    assert.equal(hint, undefined)
-  }
+  const ids = nodesOfType(view, 'list').flatMap((list) => list.items.filter((item) => item.action?.id === 'card-menu').map((item) => item.action.args.id))
+  assert.deepEqual(ids, state.config.providers.slice(0, 8).map((provider) => provider.id))
+  assert.equal(view.children.at(-1).type, 'actions')
+  assert.ok(!JSON.stringify(view).includes('未显示'))
   const pageHint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('页'))
   assert.ok(pageHint, '多页时要有页码提示，否则后面的服务没有入口')
   assertResolvable(view, data, 'many-cards')
@@ -1862,7 +1855,7 @@ test('actions: 菜单动作缺 id、无确认态时都不误删', async (t) => {
   assert.equal(store.state.confirmDelete, null)
 })
 
-test('卡片不再产生 input；多服务仍按节点预算截断并给提示', () => {
+test('卡片不产生 input，多服务时每页名称和服务 ID 对齐', () => {
   const state = freshState()
   for (let index = 0; index < 24; index++) {
     state.config.providers.push(makeProvider({
@@ -1881,13 +1874,8 @@ test('卡片不再产生 input；多服务仍按节点预算截断并给提示',
   assert.equal(collectInputs(view).length, 0, '卡片标题/菜单都不是 input')
   const stats = viewStats(view)
   assert.ok(stats.nodes <= 120, `节点 ${stats.nodes}`)
-  const cardCount = view.children.filter((child) => child.type === 'stack' && child.style && child.style.card === 'surface').length
-  assert.ok(cardCount > 0 && cardCount <= 8)
-  const names = view.children.filter((child) => child.type === 'stack').map((child) => nodesOfType(child, 'text')[0].text)
-  assert.deepEqual(names, state.config.providers.slice(0, cardCount).map((provider) => provider.name))
-  // 分页后第 1 页满 8 家时没有「未显示」提示，改由页码提示兜住后面的服务。
-  const hint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('未显示'))
-  if (cardCount < 8) assert.ok(hint, '页内被预算挡掉时要给提示')
+  const names = nodesOfType(view, 'list').flatMap((list) => list.items.filter((item) => item.action?.id === 'card-menu').map((item) => item.title))
+  assert.deepEqual(names, state.config.providers.slice(0, 8).map((provider) => provider.name))
   const pageHint = view.children.find((child) => child.type === 'text' && typeof child.text === 'string' && child.text.includes('页'))
   assert.ok(pageHint, '多页时要有页码提示')
 })
@@ -2183,7 +2171,7 @@ test('panelView: OpenRouter / OpenAI 花费 / Claude 花费简表只有名称+�
   assert.ok(words('zh').costCaption.includes('不是余额'))
 })
 
-test('空余额卡片：balance=null 显示 —，状态成功且无错误，usage metric 照常', () => {
+test('没有余额时保留用量主指标，不产生余额占位与错误', () => {
   const state = stateWithProvider()
   state.config.providers[0].preset = 'openrouter'
   state.config.providers[0].usageFields = [
@@ -2211,7 +2199,7 @@ test('空余额卡片：balance=null 显示 —，状态成功且无错误，usa
   assert.equal(nodesOfType(view, 'metric').length, 2)
 })
 
-test('菜单信息行：result.details 非空项作为不可点 list 行放在编辑/删除上面', () => {
+test('明细：有值的行放在卡片上，零值保留且空值被忽略', () => {
   const state = stateWithProvider({ menuId: 'p_abc12345' })
   state.results.p_abc12345 = makeResult('p_abc12345', {
     details: [
@@ -2223,21 +2211,19 @@ test('菜单信息行：result.details 非空项作为不可点 list 行放在�
   })
   const card = panelView(state, FULL_CAPS).children[0]
   const menu = nodesOfType(card, 'list').at(-1)
-  assert.deepEqual(menu.items, [
-    { title: '订阅额度', trailing: '¥1,000.00' },
-    { title: '零值', trailing: '¥0.00' },
-    { title: words('zh').edit, action: { id: 'card-edit', args: { id: 'p_abc12345' } } },
-    { title: words('zh').delete, tone: 'bad', action: { id: 'card-delete', args: { id: 'p_abc12345' } } },
+  const figures = nodesOfType(card, 'metric').slice(1)
+  assert.deepEqual(figures.map(({ label, value }) => [label, value]), [
+    ['订阅额度', '¥1,000.00'], ['零值', '¥0.00'],
   ])
-  assert.equal(menu.items[0].action, undefined, '信息行不可点')
-
-  // 全部为空时菜单只有编辑/删除
+  assert.equal(figures[0].action, undefined, '信息行不可点')
+  assert.deepEqual(menu.items.map(({ action }) => action.id), ['card-refresh', 'card-edit', 'card-delete'])
+  assert.doesNotMatch(JSON.stringify(card), /空值|空串/)
   const clean = stateWithProvider({ menuId: 'p_abc12345' })
   clean.results.p_abc12345 = makeResult('p_abc12345', {
     details: [{ label: '空值', value: null }, { label: '空串', value: '' }],
   })
   const cleanMenu = nodesOfType(panelView(clean, FULL_CAPS).children[0], 'list').at(-1)
-  assert.equal(cleanMenu.items.length, 2)
+  assert.equal(cleanMenu.items.length, 3)
 })
 
 test('actions: save 三个花费预设走 presetDraft 固定配置', async (t) => {
@@ -2367,9 +2353,9 @@ test('面板：订阅附加信息显示为卡片一行 + 菜单信息行', () =>
     ],
   })
   const view = panelView(state, FULL_CAPS)
-  const json = JSON.stringify(view)
-  assert.ok(json.includes('订阅剩余 ¥1.20'), '卡片上显示订阅剩余')
-  assert.ok(json.includes('订阅到期 2026-01-01'), '卡片上显示到期日期')
+  const fields = nodesOfType(view, 'metric')
+  assert.ok(fields.some((field) => field.label === '订阅剩余' && field.value === '¥1.20'))
+  assert.ok(fields.some((field) => field.label === '订阅到期' && field.value === '2026-01-01'))
 
   state.menuId = provider.id
   const menuView = panelView(state, FULL_CAPS)
@@ -2681,9 +2667,10 @@ test('actions: Codex 预设从 DSH 凭据读取额度且令牌不落盘', async 
   ])
   const card = panelView(store.state, FULL_CAPS).children[0]
   assert.equal(nodesOfType(card, 'metric').length, 0, 'Codex 不再单挂大号百分比')
-  const quotaRows = nodesOfType(card, 'keyValue')
-  assert.equal(quotaRows.length, 1, '两档窗口在同一个 keyValue 里，各一行')
-  assert.deepEqual(quotaRows[0].items, { $: 'data.cards[0].quota' })
+  const quotaRows = nodesOfType(card, 'progress')
+  assert.deepEqual(quotaRows.map((node) => [node.label, node.value]), [['5小时剩余', 98], ['本周剩余', 100]])
+  assert.ok(quotaRows.every((node) => node.max === 100))
+  assert.equal(nodesOfType(card, 'row').length, 1)
   assert.ok(fetchCalls >= 1)
   assert.ok(!JSON.stringify(savedConfig).includes(oauthSecret))
   assert.ok(!JSON.stringify(data).includes(oauthSecret))
@@ -3049,9 +3036,11 @@ test('订阅四项按「剩余、到期、总量、已用」排序，卡片能�
     ],
   })
   const card = panelView(state, FULL_CAPS).children[0]
-  const caption = nodesOfType(card, 'text').map((node) => node.text).filter((value) => typeof value === 'string').join(' · ')
-  assert.ok(caption.includes('订阅到期'), caption)
-  assert.ok(!caption.includes('订阅总量'), '卡片只放前两条')
+  const labels = nodesOfType(card, 'metric').slice(1).map((node) => node.label)
+  assert.deepEqual(labels, ['订阅剩余', '订阅到期'])
+  state.menuId = provider.id
+  const menu = nodesOfType(panelView(state, FULL_CAPS), 'list')[1]
+  assert.deepEqual(menu.items.slice(0, 2).map((item) => item.title), ['订阅总量', '订阅已用'])
 })
 
 test('4 KiB 表单预算：常见中英混用的长填法仍在上限内', () => {
@@ -3167,7 +3156,7 @@ test('v2/v1 判定来自 view caps（data caps 只有 protocol/locale）', async
   const emits = []
   const cancel = regs.panel.data({}, (data) => emits.push(data), { protocol: 1, locale: 'zh-CN' })
   assert.equal(store.state.v2, true)
-  assert.equal(Object.hasOwn(emits.at(-1), 'rows'), false)
+  assert.ok(Array.isArray(emits.at(-1).rows))
   cancel()
   // 老 App（无 form/tabs）走 v1，仍要有 rows
   regs.panel.view({}, { protocol: 1, locale: 'zh-CN', components: ['stack', 'list'] })
@@ -3195,12 +3184,12 @@ test('data 侧与 view 同口径：宿主只报 form 能力时按 V1 下发 rows
   // V1 视图里所有绑定都能在 data 里取到值（不再「只剩升级提示」）。
   assertResolvable(view, data, 'partial caps')
   cancel()
-  // 完整现代 App 仍是 v2：不生成 rows。
+  // 完整现代 App 采用 v2，完整数据流也支持同一会话的 v1。
   regs.panel.view({}, FULL_CAPS)
   const emits2 = []
   const cancel2 = regs.panel.data({}, (item) => emits2.push(item), FULL_CAPS)
   assert.equal(store.state.v2, true)
-  assert.equal(Object.hasOwn(emits2.at(-1), 'rows'), false)
+  assert.equal(emits2.at(-1).rows.length, 1)
   cancel2()
   store.dispose()
 })
@@ -3887,7 +3876,7 @@ test('generation: 匹配的缓存保留；老配置没有 generation 时也保�
   assert.equal(old.state.results[legacy.id]?.balance, 77, '老配置保留老缓存')
 })
 
-test('多版本订阅：旧版面板翻页后仍收到 rows，新版不收', async (t) => {
+test('多版本订阅：同一数据流兼容新旧版，翻页后仍然收到 rows', async (t) => {
   const home = await tempHome(t)
   const { ctx } = fakeHost()
   const store = apply(ctx, { home, now: () => FIXED_NOW, fetchImpl: async () => response(200, { data: { balance: 1 } }) })
@@ -3909,9 +3898,9 @@ test('多版本订阅：旧版面板翻页后仍收到 rows，新版不收', asy
 
   const emittedNew = []
   const stopNew = store.__panel.data(scopeNew, (data) => emittedNew.push(data), { locale: 'zh-CN', protocol: 1 })
-  assert.equal(Object.hasOwn(emittedNew.at(-1), 'rows'), false, '新版订阅者不需要 rows')
+  assert.equal(emittedNew.at(-1).rows.length, 17)
   await store.actions['page-next'](scopeNew, { locale: 'zh-CN' })
-  assert.equal(Object.hasOwn(emittedNew.at(-1), 'rows'), false, '广播后新版仍不需要 rows')
+  assert.equal(emittedNew.at(-1).rows.length, 17)
   stopOld()
   stopNew()
 })

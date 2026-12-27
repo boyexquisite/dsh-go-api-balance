@@ -365,7 +365,7 @@ test('P2-6: 一条 0 额度 + 一条有限订阅，不能显示「无限制」',
 
 // ---------- N7 / N8 / P3-2：面板层真的用上了元数据 ----------
 
-test('N7: 用量取不到数时卡片显示「—」而不是整行消失', async (t) => {
+test('N7: 用量取不到数时隐藏空指标并保留查询状态', async (t) => {
   const home = await homeFor(t)
   const provider = providerOf({
     id: 'p_cost1111',
@@ -388,8 +388,11 @@ test('N7: 用量取不到数时卡片显示「—」而不是整行消失', asyn
   const store = createStore({ home, fetchImpl: async () => new Response('{}') })
   await store.ensureReady()
   const card = store.panelData(FULL_CAPS).cards[0]
-  assert.equal(card.usage0.label, '本月花费')
-  assert.equal(card.usage0.value, '—', '取不到数要显示「—」，不能整行消失')
+  assert.equal(card.usage0, null)
+  assert.equal(card.usage1, null)
+  assert.equal(card.error, '')
+  const view = JSON.stringify(store.panelView(FULL_CAPS))
+  assert.doesNotMatch(view, /本月花费|data.cards\[0\].balance|—/)
 })
 
 test('N8: decimals=1 / 2 的百分比余额也按精度收口', () => {

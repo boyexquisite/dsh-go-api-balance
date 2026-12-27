@@ -106,9 +106,19 @@ test('extra GET origin cannot authorize moving a secret POST body there', async 
   assert.equal(effects.at(-1).text, '已保存')
   assert.equal((await loadConfig(configPath(home))).providers[0].url, 'https://b.example.test/balance')
   await store.actions.refresh({}, {}).result(new AbortController().signal)
+  assert.equal(calls.length, 0, 'neither saving nor batch refresh can send a custom POST')
+  const selected = { value: { id: provider.id } }
+  await store.actions['card-refresh']({}, selected)
+  assert.equal(calls.length, 0, 'asking for confirmation must not send the request')
+  const pending = await store.actions['card-refresh-confirm']({}, selected)
+  await pending.result(new AbortController().signal)
   const newCalls = calls.filter(({ url }) => url === 'https://b.example.test/balance')
-  assert.ok(newCalls.length > 0)
-  assert.ok(newCalls.every(({ init }) => !JSON.stringify(init).includes('FAKE-body')))
+  assert.equal(calls.length, 1)
+  assert.equal(newCalls.length, 1)
+  assert.equal(newCalls[0].init.method, 'POST')
+  assert.equal(new Headers(newCalls[0].init.headers).get('authorization'), 'Bearer FAKE-new')
+  assert.doesNotMatch(JSON.stringify(newCalls[0].init), /FAKE-body|FAKE-old/)
+  store.dispose()
 })
 
 test('enabling POST cannot send a previously unused stored body implicitly', async (t) => {

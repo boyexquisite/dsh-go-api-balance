@@ -1,59 +1,70 @@
 # dsh-go-api-balance
 
-Native **API balance** panel for the DSH Go phone app: balances, usage and subscription quotas from any HTTP endpoint in one place.
-
-- One card per service: name / status / balance / up to 2 usage metrics + 2 details; tap the status row for all details, edit and delete.
-- Eight template groups: DeepSeek, new-api / one-api relay, OpenRouter, AIHubMix, OpenAI / Claude spend, Codex subscription, OpenCode Go / Command Code, custom.
-- Auth: Bearer, custom header, query param, cookie, Basic, or login for a token.
-- User-entered credentials stay on the host in `config.json` (0600); Codex reuses the DSH credential store without copying its token. HTTPS only (loopback excepted), cross-origin redirects blocked, zero dependencies, no telemetry, no background polling.
-- Field paths: `data.quota`, `balance_infos[0].total_balance`, `a + b`, `a - b`.
-
-## Install
-
-```sh
-dsh plugin --profile web add dsh-go-api-balance
-```
+The native DSH Go **API balance** panel shows a card for each service. This guide covers the local 0.8.7 source tree. The published npm package may have different features.
 
 ## Quick start
 
-1. Open **API balance** → **Add service** → pick a type.
-2. Fill in the key or site URL; it refreshes right after saving.
-3. Custom requires URL, auth, key and balance path; any other platform can use custom too.
-4. The AIHubMix preset requires a **Manage Key / system access token**, not the `sk-` model API key. It shows USD balance, cumulative spend and cumulative requests, not daily/monthly usage. Requests must use your own exact-path balance proxy route.
-5. The Ace Data Cloud preset requires the **console email + password** (not a model API key); the plugin logs in to obtain a token. The password is only stored in the local `config.json`.
-6. The Codex preset reuses the existing DSH `openai-codex` sign-in; no key is needed. It only reads quota from `chatgpt.com` and never writes the OAuth token to this plugin's config.
+1. Open **API balance → Add service**. Enter the full HTTPS billing endpoint and a key. The name defaults to the hostname.
+2. Save to send a Bearer-authenticated GET request. The panel recognizes billing fields in that response automatically. It needs the billing URL and does not probe other paths on a model endpoint.
+3. For missed fields, tap the title and open **Edit → Advanced**. You can map specific numeric fields, set a currency path or adjust a divisor. A direct numeric mapping overrides automatic detection of the same source field.
+4. For headers, cookies, Basic auth, query parameters, POST, a separate login or another endpoint, use **More connection options** and select a preset or **Custom**.
 
-## Templates
+This sample shows a CNY balance, two funding sources and zero requests. Fields that were not returned take up no space.
 
-| Template | Shows | Credential |
+```json
+{
+  "data": {
+    "currency": "CNY",
+    "balance": 128.60,
+    "topped_up_balance": 100,
+    "granted_balance": 28.60,
+    "request_count": 0
+  }
+}
+```
+
+## Using the cards
+
+- Tap the title to expand additional fields, refresh one card, edit or delete. Each page holds eight services, with up to 24 in total. **Display settings** controls compact mode, card tint and masking of values for this panel session. The app supplies light and dark themes.
+- Automatic detection retains up to 24 recognized metrics. It preserves zeros, negative balances and explicit unavailability. Wallets and currencies remain separate. Funding shares require nonnegative amounts in the same wallet and currency that add up to a positive balance.
+- On open, eligible services refresh if their cache is missing or over 60 seconds old and refresh on open is enabled. Failed updates show the previous success time when available. Partial failures leave valid data visible. Expand the card to see which parts are unavailable.
+- **Balance and usage POST requests require confirmation on that card.** Opening, saving or refreshing all skips these services. A read-only provider may use a login POST to obtain a token.
+
+## Connection options
+
+| Service | Shows when available | Credential |
 |---|---|---|
-| DeepSeek | balance (auto ¥/$) | API key |
-| Ace Data Cloud | credits balance, cumulative spend, 7-day calls/spend | console email + password (not an API key) |
-| new-api / one-api | balance, 7-day usage, subscription quota | access token |
-| OpenRouter | balance, today / month spend | API key |
-| AIHubMix | USD balance, cumulative spend and requests | Manage Key (not the `sk-` API key; cumulative totals only) |
-| OpenAI / Claude spend | month spend and tokens (not a balance) | Admin key |
-| Codex subscription | 5-hour / weekly remaining percentages and resets | Existing DSH `openai-codex` OAuth (token not copied) |
-| OpenCode Go / Command Code | subscription quota / percent | API key |
+| DeepSeek | Wallets by currency, top-ups, gifts and availability | API key |
+| Ace Data Cloud | Application balances, usage and verified seven-day spend | Console email and password |
+| new-api / one-api | Balance, seven-day usage, applicable subscription limits | Access token |
+| OpenRouter | Remaining key limit, daily and monthly spend | API key |
+| AIHubMix | USD balance, lifetime spend and request count | Manage Key |
+| OpenAI / Claude spend | Monthly spend and token usage | Organization Admin key |
+| Codex | Remaining percentages and reset times | Existing DSH `openai-codex` sign-in |
+| OpenCode Go / Command Code | Subscription quota, percentages and resets | API key |
 
-### OpenKodo (custom service)
+**AIHubMix** defaults to the author's public proxy at `miao233.top`. Queries send your Manage Key there. You can replace the URL with your own exact-path proxy before saving.
 
-Select POST and Bearer authentication for `https://api.openkodo.dev/v1/chat/completions`. Set the balance path to `@header:x-openkodo-credits-remaining-micros`, the divisor to `1000000`, and the symbol to `$`. Paste the [example request](examples/openkodo-balance-request.json) into **Advanced → Request body (JSON)**. Every refresh sends a real model request; `max_tokens: 1` limits the output but does not make the call free.
+**Ace** requests the signed-in user's first 100 Usage applications and keeps up to 24 active entries. Incomplete results skip aggregate queries. Multiple applications can share a request count. Only a single points application can supply spend. Its trend requires daily records for today and the previous six days in Shanghai time that add up to the reported total.
 
-On HTTP 403, the amount on the card may be the last successful reading. Check `GET https://api.openkodo.dev/v1/models` with the same key. If the configured model is no longer listed, tap the card’s status row → **Edit → Advanced** and replace the model in the request body with one the key can use. Leave the key blank to keep it. Saving refreshes the card without restarting the host; check the new success timestamp.
+**Custom** supports `data.quota`, `balance_infos[0].total_balance`, `items[].amount`, `a + b` and `a - b`. A balance path of `@header:x-xxx` reads a response header and cancels the body. Same-response JSON details are unavailable in this mode.
 
-## Config
+### OpenKodo
 
-- `$DSH_HOME/cache/dsh-go-api-balance/config.json` (0600)
-- `results.json` in the same directory (0600)
-- Delete `config.json` to remove services and credentials. Old `.bad-*` / `.tmp` backups must be removed manually.
-- Security boundaries: see [SECURITY.md](SECURITY.md).
+Select POST and Bearer authentication for `https://api.openkodo.dev/v1/chat/completions`. Set the balance path to `@header:x-openkodo-credits-remaining-micros`, divisor to `1000000` and symbol to `$`. Paste the [example request](examples/openkodo-balance-request.json) into **Advanced → Request body (JSON)**.
 
-## Development
+Tap the title, **Refresh this card** and **Confirm one request**. Each confirmed query calls a model and may incur charges. `max_tokens: 1` limits the output only. For HTTP 403, check which models the key can access and update the request body. Leave the key blank to retain it. Confirm a new query and check the success timestamp.
+
+## Configuration and development
+
+The host stores `config.json` and `results.json` under `$DSH_HOME/cache/dsh-go-api-balance/` with mode `0600`. Editing never pre-fills the key, custom headers or body. Old backups may contain credentials. See [SECURITY.md](SECURITY.md).
+
+To install the published package, run `dsh plugin --profile web add dsh-go-api-balance`. To verify a source checkout, use the following commands. The panel check uses mock requests and accepts a kit path via `DSH_GO_PLUGIN_KIT`.
 
 ```sh
 npm test
-node /root/.dsh/skills/dsh-go-plugin/kit/bin/check.mjs . --load
+npm run check:panels
+node "$HOME/.dsh/skills/dsh-go-plugin/kit/bin/check.mjs" . --load
 ```
 
 MIT

@@ -32,16 +32,16 @@ test('deepseek 模板可以直接通过 validateProvider 校验', () => {
 test('acedata 模板：邮箱登录、积分余额与近 7 天用量', () => {
   const draft = presetDraft('acedata')
   assert.equal(draft.preset, 'acedata')
-  assert.equal(draft.name, 'Ace Data Cloud（积分）')
+  assert.equal(draft.name, 'Ace Data Cloud')
   assert.equal(draft.authType, 'login')
   assert.equal(draft.loginUserField, 'email')
   assert.equal(draft.loginUrl, 'https://auth.acedata.cloud/api/v1/auth/login/')
-  assert.equal(draft.url, 'https://platform.acedata.cloud/api/v1/applications/?type=Usage&limit=100')
+  assert.equal(draft.url, 'https://platform.acedata.cloud/api/v1/applications/?type=Usage&limit=100&user_id=me')
   assert.equal(draft.tokenPath, 'access_token')
   assert.equal(draft.balancePath, 'items[].remaining_amount')
   assert.deepEqual(draft.detailPaths, [
     { label: '累计消耗', path: 'items[].used_amount' },
-    { label: '账户数', path: 'count', kind: 'count' },
+    { label: '应用数', path: 'count', kind: 'count' },
   ])
   assert.deepEqual(draft.usageFields, [
     // 2026-11-28：积分要保留小数（6.74 不能显示成 7），调用次数仍是整数。

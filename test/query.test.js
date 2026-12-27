@@ -208,7 +208,10 @@ test('Ace Data：email 登录 + 积分余额 + 近 7 天用量', async () => {
   const impl = recordingFetch((url) => {
     if (url === LOGIN_URL) return responseOf(200, { access_token: 'tok-ace' })
     if (url.includes('/applications/')) {
-      return responseOf(200, { count: 1, items: [{ remaining_amount: 65.3783, used_amount: 36.6217 }] })
+      return responseOf(200, { count: 1, items: [{
+        id: 'cafefeed-0011-2233-4455-66778899abcd', service: { unit: 'Credit' },
+        remaining_amount: 65.3783, used_amount: 36.6217,
+      }] })
     }
     if (url.includes('/usage/apis/aggregate/')) {
       return responseOf(200, { requests: 35, total: 6.74 })
@@ -242,7 +245,7 @@ test('Ace Data：email 登录 + 积分余额 + 近 7 天用量', async () => {
   ])
   const loginCall = impl.calls.find((call) => call.url === LOGIN_URL)
   assert.deepEqual(JSON.parse(loginCall.init.body), { email: 'me@example.com', password: 'pw' })
-  const mainCall = impl.calls.find((call) => call.url === balanceUrl)
+  const mainCall = impl.calls.find((call) => call.url === balanceUrl + '&user_id=me')
   assert.equal(mainCall.init.headers.Authorization, 'Bearer tok-ace')
   assert.ok(impl.calls.some((call) => call.url.includes('/usage/apis/aggregate/')))
 })
@@ -1167,7 +1170,7 @@ test('resolveUnit 缺字段回退：qpu 500000、汇率缺失判单位未知、�
   )
 })
 
-test('resolveUnit 缺/未知 display type 时按 USD 兜底（one-api）', async () => {
+test('resolveUnit 缺 display type 兼容 one-api，明确不支持的单位不标美元', async () => {
   const missingType = statusOnlyFetch({ display_in_currency: true, quota_per_unit: 200000 })
   assert.deepEqual(
     await resolveUnit({ url: 'https://unit-null-type.example/api/user/self' }, { fetchImpl: missingType }),
@@ -1175,9 +1178,9 @@ test('resolveUnit 缺/未知 display type 时按 USD 兜底（one-api）', async
   )
 
   const unknownType = statusOnlyFetch(statusBody({ quota_display_type: 'EUR' }))
-  assert.deepEqual(
+  assert.equal(
     await resolveUnit({ url: 'https://unit-unknown.example/api/user/self' }, { fetchImpl: unknownType }),
-    { divisor: 500000, multiplier: 1, symbol: '$', decimals: 2 },
+    null,
   )
 })
 

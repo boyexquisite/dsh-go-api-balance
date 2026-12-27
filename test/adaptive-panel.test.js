@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import test from 'node:test'
+import { autoDraft } from '../lib/actions.js'
+import { configPath, loadConfig, resultsPath, validateProvider } from '../lib/config.js'
+import { PRESET_IDS } from '../lib/constants.js'
+import { discoverMetrics } from '../lib/discovery.js'
+import { getByPath } from '../lib/extract.js'
+import { createStore } from '../lib/index.js'
+import { presetDraft } from '../lib/presets.js'
+import { createState, panelData, panelView, sessionOf } from '../lib/view.js'
+
+const caps = { locale: 'zh-CN', components: ['form', 'tabs', 'textField', 'metric', 'progress', 'list', 'emptyState'] }
+const now = Date.parse('2026-12-26T10:30:00+08:00')
+const phone = { sessionId: 'phone' }
+const tablet = { sessionId: 'tablet' }
+const endpoint = 'https://ledger.example.test/billing'
+const id = 'p_12345678'
+
+function nodes (view, type) {
+  const out = []
+  function visit (object) {
+    if (!object || typeof object !== 'object') return
+    if (type ? object.type === type : object.type) out.push(object)
+    for (const item of Object.values(object)) visit(item)
+  }
+  visit(view)
+  return out
+}
+
+function fixture (preset, raw, changes = {}) {
+  const provider = { ...presetDraft(preset, { base: 'https://relay.example.test' }), id, name: 'Demo', ...changes }
+  const result = { ok: true, fetchedAt: now, balance: null, ...raw }
+  return createState({ now, config: { providers: [provider] }, results: { [id]: result } })
+}
+
+function automatic (json) {
+  return fixture('auto', { metrics: discoverMetrics(json) })
+}
+
+function checkBindingsAndSize (state, options = caps, scope = undefined) {
+  const view = panelView(state, options, scope)
+  const data = panelData(state, options, { scope, rows: true })
+  const json = JSON.stringify(view)
+  assert.ok(Buffer.byteLength(json) <= 32768)
+  assert.ok(Buffer.byteLength(JSON.stringify(data)) <= 32768)
+  assert.ok(nodes(view).length <= 120)
+  const resolved = JSON.parse(json, (key, item) => {
+    if (item && typeof item.$ === 'string') {
+      const value = getByPath({ data }, item.$)
+      assert.notEqual(value, undefined, item.$)
+      return value
+    }
+    return item
+  })
+  return { view, data, resolved, visible: JSON.stringify(resolved) }
+}
+
+const submit = (values) => ({ value: { values: Object.fromEntries(Object.entries(values).map(([k, v]) => ['data.form.' + k, v])) } })
+async function running (t, fetchImpl) {
+  const home = await mkdtemp(path.join(tmpdir(), 'balance-panel-'))
+  const store = createStore({ home, now: () => now, fetchImpl })
+  await store.ensureReady()
+  t.after(async () => {
+    store.dispose()
+    await rm(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 30 })
+  })
+  return { home, store }
+}
+
+async function waitResult (home, id) {
+  for (let tick = 0; tick < 150; tick++) {
+    const json = await readFile(resultsPath(home), 'utf8').catch(() => '{}')
+    if (JSON.parse(json).results?.[id]) return json
+    await delay(10)
+  }
+  assert.fail('没有收到落盘结果')
+}
+
+test('自动添加只收地址、密钥和可选名称，提交不会探测其他地址或继承隐藏字段', async (t) => {
+  const sent = []
+  const { store, home } = await running(t, async (url, init) => {
+    sent.push({ url, init })
+    return Response.json({ data: { balance: 0, currency: 'EUR', auth: 'do-not-store', raw: 'private' } })
+  })
+  await store.actions.add(phone, {})
+  const initial = store.panelView(caps, phone)
+  assert.equal(nodes(initial, 'list').length, 0)
+  assert.deepEqual(nodes(initial, 'textField').map(({ bind, required }) => [bind, Boolean(required)]), [
+    ['data.form.url', true], ['data.form.secret', true], ['data.form.name', false],
+  ])
+  const effects = await store.actions.save(phone, submit({
+    url: endpoint, secret: 'only-this-key', preset: 'custom', method: 'POST', authType: 'header',
+    usageUrl: 'https://second.example.test/', headersText: '{"secret":"forged"}',
+    balancePath: 'raw', detailText: 'raw=raw', enabled: false,
+  }))
+  assert.equal(effects.at(-1).text, '已保存')
+  const { providers: [saved] } = await loadConfig(configPath(home))
+  assert.equal(saved.name, 'ledger.example.test')
+  assert.equal(saved.preset, 'auto')
+  assert.equal(saved.symbol, '')
+  assert.equal(saved.method, 'GET')
+  assert.equal(saved.authType, 'bearer')
+  assert.equal(saved.usageUrl + saved.headersText + saved.balancePath, '')
+  assert.deepEqual(saved.detailPaths, [])
+  const cache = await waitResult(home, saved.id)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].url, endpoint)
+  assert.equal(sent[0].init.method, 'GET')
+  assert.equal(sent[0].init.headers.Authorization, 'Bearer only-this-key')
+  assert.doesNotMatch(cache, /only-this-key|do-not-store|private|forged/)
+  assert.doesNotMatch(JSON.stringify(effects), /only-this-key|forged/)
+  assert.equal((await stat(configPath(home))).mode & 0o777, 0o600)
+  assert.equal((await stat(resultsPath(home))).mode & 0o777, 0o600)
+  const reopened = createStore({ home, fetchImpl: async () => assert.fail('读缓存不能联网') })
+  t.after(() => reopened.dispose())
+  await reopened.ensureReady()
+  assert.match(checkBindingsAndSize(reopened.state).visible, /€0\.00/)
+})
+
+test('其他登录方式、返回自动入口、取消操作均仅作用于当前面板', async (t) => {
+  const { store } = await running(t, async () => assert.fail('打开表单不应发请求'))
+  await store.actions.add(phone, {})
+  await store.actions['other-templates'](phone, {})
+  assert.ok(nodes(store.panelView(caps, phone), 'list')[0].items.some((i) => i.action.args.preset === 'acedata'))
+  assert.equal(nodes(store.panelView(caps, tablet), 'form').length, 0)
+  await store.actions['quick-start'](phone, {})
+  assert.equal(store.panelData(caps, phone).form.preset, 'auto')
+  await store.actions['form-cancel'](phone, {})
+  assert.equal(nodes(store.panelView(caps, phone), 'form').length, 0)
+  await store.actions['quick-start'](phone, {})
+  assert.equal(nodes(store.panelView(caps, phone), 'form').length, 0)
+})
+
+test('自动入口校验原始 URL 及凭据，既有自定义服务仍需要路径', () => {
+  const form = { url: endpoint, secret: 'token' }
+  assert.ok(validateProvider(autoDraft(form)).ok)
+  for (const url of ['http://127.0.0.1/demo', 'https://user:pwd@host.test/', 'https://h\nost.test/', 'https://bad host.test/']) {
+    assert.equal(validateProvider(autoDraft({ ...form, url })).ok, false, url)
+  }
+  assert.equal(validateProvider(autoDraft({ url: endpoint })).ok, false)
+  assert.equal(validateProvider({ ...autoDraft(form), preset: 'custom' }).ok, false)
+  assert.equal(autoDraft({ ...form, url: endpoint + '?key=never-in-title' }).name, 'ledger.example.test')
+})
+
+test('自动模式可在高级页补字段，换域名不能复用旧密钥，改名不改取数设置', async (t) => {
+  const { store, home } = await running(t, async () => Response.json({ envelope: { cents: 4321 } }))
+  await store.actions.add(phone, {})
+  await store.actions.save(phone, submit({ secret: 'initial', url: endpoint }))
+  const provider = store.state.config.providers[0]
+  const cache = await waitResult(home, provider.id)
+  assert.equal(JSON.parse(cache).results[provider.id].ok, false)
+  await store.actions['card-edit'](phone, { value: { id: provider.id } })
+  assert.ok(nodes(store.panelView(caps, phone), 'tabs').length)
+  const invalid = await store.actions.save(phone, submit({ url: 'https://other.example.test/billing', secret: '' }))
+  assert.match(Array.isArray(invalid) ? invalid.at(-1).text : invalid.text, /密钥/)
+  assert.equal((await loadConfig(configPath(home))).providers[0].url, endpoint)
+  await store.actions['card-edit'](phone, { value: { id: provider.id } })
+  await store.actions.save(phone, submit({ balancePath: 'envelope.cents', divisor: 100, symbol: '$', secret: '' }))
+  const persisted = await waitResult(home, provider.id)
+  assert.equal(JSON.parse(persisted).results[provider.id].balance, 4321)
+  assert.match(checkBindingsAndSize(store.state, caps, phone).visible, /\$43\.21/)
+  await store.actions['card-edit'](phone, { value: { id: provider.id } })
+  await store.actions.save(phone, submit({ name: 'Renamed', secret: '' }))
+  const [updated] = (await loadConfig(configPath(home))).providers
+  assert.equal(updated.name, 'Renamed')
+  assert.equal(updated.divisor, 100)
+  assert.equal(updated.balancePath, 'envelope.cents')
+  assert.equal(updated.secret, 'initial')
+  await waitResult(home, provider.id)
+})
+
+test('空值不占位置。0、不可用、极小额欠款分别保留，旧版摘要也一致', () => {
+  const state = automatic({ is_available: false, balance: '0', currency: 'CNY', gifted: null, total_tokens: 0, requests: 0 })
+  const { visible, data } = checkBindingsAndSize(state)
+  assert.match(visible, /不可用/)
+  assert.match(visible, /¥0\.00/)
+  assert.match(visible, /0 Token/)
+  assert.match(visible, /0 次/)
+  assert.doesNotMatch(visible, /赠送|—|null/)
+  assert.equal(data.rows[0].tone, 'bad')
+  assert.equal(data.rows[0].trailing, '¥0.00')
+  const debt = automatic({ balance: -0.000015, currency: 'USD' })
+  assert.match(checkBindingsAndSize(debt).visible, /-\$0\.000015/)
+  const unavailable = fixture('deepseek', { availableFlag: false })
+  const noFunds = checkBindingsAndSize(unavailable)
+  assert.match(noFunds.visible, /不可用/)
+  assert.equal(nodes(noFunds.view, 'metric').length, 0)
+  assert.equal(Object.hasOwn(noFunds.data.rows[0], 'trailing'), false)
+})
+
+test('分项条只在真实、同单位、可核对的正余额和非负分项上出现', () => {
+  const base = { balance: 128.6, currency: 'CNY', topped_up_balance: 100, granted_balance: 28.6 }
+  const state = automatic(base)
+  const { resolved } = checkBindingsAndSize(state)
+  const [bar] = nodes(resolved, 'progress')
+  assert.ok(Math.abs(bar.value - 100 / 128.6 * 100) < 1e-8)
+  assert.match(bar.label, /¥100\.00/)
+  assert.match(bar.caption, /¥28\.60/)
+  assert.equal(nodes(resolved, 'metric').length, 1)
+  for (const patch of [{ balance: 200 }, { granted_balance: null }, { currency: undefined },
+    { balance: 0, topped_up_balance: 0, granted_balance: 0 },
+    { balance: 100, topped_up_balance: 110, granted_balance: -10 }]) {
+    const next = automatic({ ...base, ...patch })
+    assert.equal(nodes(panelView(next, caps), 'progress').length, 0)
+  }
+  const separate = automatic({ balances: [
+    { currency: 'CNY', balance: 128.6, topped_up_balance: 100 },
+    { currency: 'USD', granted_balance: 28.6 },
+  ] })
+  assert.equal(nodes(panelView(separate, caps), 'progress').length, 0)
+  const missingProgress = checkBindingsAndSize(state, { ...caps, components: ['form', 'textField', 'tabs'] })
+  assert.equal(nodes(missingProgress.view, 'progress').length, 0)
+  assert.equal(nodes(missingProgress.view, 'metric').length, 0)
+  assert.match(missingProgress.visible, /¥28\.60/)
+})
+
+test('人民币、日元、美元独立展示，两个相同币种的钱包也不会合并', () => {
+  const auto = automatic({ balances: { CNY: 7, USD: 3, JPY: 4 } })
+  const display = checkBindingsAndSize(auto).visible
+  assert.match(display, /CNY/)
+  assert.match(display, /JPY/)
+  assert.match(display, /\$3\.00/)
+  const state = fixture('deepseek', {
+    balance: 72, currency: 'CNY',
+    wallets: [
+      { balance: 72, currency: 'CNY', gift: 5 }, { balance: 18, currency: 'USD' },
+      { balance: 11, currency: 'CNY' },
+    ],
+  })
+  state.menuId = id
+  const { visible } = checkBindingsAndSize(state)
+  assert.match(visible, /#1 · CNY/)
+  assert.match(visible, /#2 · USD/)
+  assert.match(visible, /#3 · CNY/)
+  assert.match(visible, /¥72\.00/)
+  assert.match(visible, /\$18\.00/)
+  assert.match(visible, /¥11\.00/)
+  assert.doesNotMatch(visible, /¥83\.00|101\.00/)
+})
+
+test('Ace 旧版显示名去除固定单位，混合应用按单位独立标注', () => {
+  const state = fixture('acedata', {
+    applications: [{ unit: 'calls', remaining: 0, used: 6 }, { unit: 'points', remaining: 0.1234, used: 0.3 }],
+    usage: [{ label: '近7天调用', kind: 'count', value: 48 }],
+  }, { name: 'Ace Data Cloud（积分）' })
+  state.menuId = id
+  const { visible } = checkBindingsAndSize(state)
+  assert.doesNotMatch(visible, /（积分）|0\.4234|¥|\$|剩余积分/)
+  assert.match(visible, /0 次/)
+  assert.match(visible, /0\.1234 积分/)
+  assert.match(visible, /6 次/)
+  assert.match(visible, /0\.3 积分/)
+  assert.match(visible, /48/)
+})
+
+test('Ace 只在消耗项上绘制可核对的真实七日趋势，不将日期缺口视作零', () => {
+  const dailySpend = [0.5, 1, 0, 1, 1, 0, 2.1]
+  const state = fixture('acedata', {
+    balance: 65.3783,
+    applications: [{ unit: 'points', remaining: 65.3783 }], dailySpend,
+    usage: [{ kind: 'count', label: '近7天调用', value: 28 }, { kind: 'amount', label: '近7天消耗', value: 5.6 }],
+  })
+  const { resolved } = checkBindingsAndSize(state)
+  const [main, spent, requests] = nodes(resolved, 'metric')
+  assert.equal(main.value, '65.3783')
+  assert.equal(main.label, '剩余积分')
+  assert.deepEqual(spent.trend, dailySpend)
+  assert.match(spent.value, /5\.6 积分/)
+  assert.equal(requests.value, '28 次')
+  for (const bad of [[], [1], dailySpend.slice(1), dailySpend.map((v, i) => i === 2 ? null : v),
+    dailySpend.map((v) => v + 1), [1, 1, 1, 1, 1, 1, -0.4]]) {
+    state.results[id].dailySpend = bad
+    assert.doesNotMatch(checkBindingsAndSize(state).visible, /trend/)
+  }
+})
+
+test('订阅百分比区分已用与剩余，缺失的窗口、时间戳、金额均不占位', () => {
+  const state = automatic({ rate_limit: {
+    primary_window: null,
+    secondary_window: { limit_window_seconds: 604800, used_percent: 100, reset_after_seconds: 120 },
+  } })
+  const { resolved, visible } = checkBindingsAndSize(state)
+  const [bar] = nodes(resolved, 'progress')
+  assert.equal(bar.value, 100)
+  assert.match(bar.label, /7 天.*已用/)
+  assert.equal(bar.tone, 'bad')
+  assert.match(bar.caption, /100%.*2026-12-26/)
+  assert.doesNotMatch(visible, /5 小时|账户余额|可用余额|—/)
+  const validZero = checkBindingsAndSize(automatic({ weekly: { remaining_percent: 0 } }))
+  assert.equal(nodes(validZero.view, 'progress')[0].value, 0)
+  const secondary = fixture('openai-codex', {
+    usage: [{ label: '5小时剩余%', value: null }, { label: '本周剩余%', value: 28 }],
+    details: [{ kind: 'datetime', label: '5小时重置', value: 1798623100 }, { kind: 'datetime', label: '周重置', value: 1798823100 }],
+  })
+  const only = nodes(checkBindingsAndSize(secondary).resolved, 'progress')
+  assert.equal(only.length, 1)
+  assert.equal(only[0].value, 28)
+  assert.match(only[0].caption, /28%.*2027/)
+})
+
+test('OpenRouter 区分密钥限额与花费，OpenKodo 无时间窗时不造窗口', () => {
+  let state = fixture('openrouter', { balance: 0, usage: [{ label: '今日花费', value: 0.011 }] })
+  let check = checkBindingsAndSize(state)
+  assert.match(check.visible, /密钥剩余限额/)
+  assert.doesNotMatch(check.visible, /账户余额|可用余额/)
+  state = fixture('openrouter', { balance: null, usage: [{ label: '今日花费', value: 0 }] })
+  check = checkBindingsAndSize(state)
+  assert.doesNotMatch(check.visible, /密钥剩余限额|余额|—/)
+  assert.match(check.visible, /今日花费/)
+  state = fixture('custom', { balance: 86420000 }, {
+    method: 'POST', url: 'https://api.openkodo.dev/v1/chat/completions',
+    balancePath: '@header:x-openkodo-credits-remaining-micros', symbol: '$', divisor: 1e6,
+  })
+  check = checkBindingsAndSize(state)
+  assert.match(check.visible, /本月剩余额度/)
+  assert.match(check.visible, /\$86\.42/)
+  assert.doesNotMatch(check.visible, /5小时|本周|重置|progress|trend/)
+})
+
+test('站点货币无法确认时，显示原始配额，不沿用模板的换算比例或货币符号', () => {
+  const state = fixture('newapi', { balance: 999999, unit: null, partial: ['unit'] })
+  const { visible } = checkBindingsAndSize(state)
+  assert.match(visible, /原始配额/)
+  assert.match(visible, /999,999/)
+  assert.match(visible, /部分数据/)
+  assert.doesNotMatch(visible, /¥|\$/)
+  state.menuId = id
+  state.results[id].partial.push('arbitrary-server-message')
+  const expanded = checkBindingsAndSize(state).visible
+  assert.match(expanded, /计量单位/)
+  assert.doesNotMatch(expanded, /arbitrary-server-message/)
+})
+
+test('紧凑卡在余额失败时把成功的用量和标签放在一起，金额位置留空', () => {
+  const state = fixture('custom', { ok: false, error: '失败', usage: [{ label: '独立请求数', value: 35, kind: 'count' }] })
+  state.compact = true
+  const { view, data } = checkBindingsAndSize(state)
+  const row = view.children[0].items[0]
+  assert.equal(row.trailing, undefined)
+  assert.match(row.subtitle, /独立请求数 35/)
+  assert.equal(row.subtitle, data.rows[0].subtitle)
+})
+
+test('损坏的时间和单位只影响对应字段，无法核实的站点换算直接展示原始配额', () => {
+  const malformed = { toString: null }
+  for (const key of ['divisor', 'multiplier', 'decimals', 'symbol']) {
+    const state = fixture('newapi', {
+      balance: 54321, fetchedAt: malformed, lastError: '失败', lastErrorAt: [malformed],
+      unit: { divisor: 500000, multiplier: 1, decimals: 2, symbol: '$', [key]: malformed },
+    })
+    state.menuId = id
+    const { visible } = checkBindingsAndSize(state)
+    assert.match(visible, /原始配额/)
+    assert.match(visible, /54,321/)
+    assert.doesNotMatch(visible, /\$|¥|1970|object Object/)
+  }
+})
+
+test('隐藏时不向 v1 行、v2 卡、菜单、错误、进度条或趋势传递金额和用量', async (t) => {
+  const { store } = await running(t, async () => assert.fail('显示切换不能发请求'))
+  const original = fixture('openai-codex', {
+    balance: 34.52,
+    usage: [{ label: '5小时剩余%', value: 34.52 }, { label: '本周剩余%', value: 48.7 }],
+    details: [{ label: '套餐', value: 'hidden-plan-998', kind: 'text' }],
+    error: 'hidden-error-782',
+  })
+  const wallet = automatic({ data: { balance: 368.77, currency: 'USD', request_count: 1856, tokens_used: 37357 } })
+  original.config.providers.push({ ...wallet.config.providers[0], id: 'p_wallet12' })
+  original.results.p_wallet12 = wallet.results[id]
+  store.state.config = original.config
+  store.state.results = original.results
+  const effects = await store.actions['toggle-privacy'](phone, {})
+  assert.doesNotMatch(JSON.stringify(effects), /34\.5|48\.7|hidden-|368\.77|1,856|37,357/)
+  await store.actions['card-menu'](phone, { value: { id } })
+  for (const size of [caps, {}, { ...caps, locale: 'en-US' }]) {
+    const view = checkBindingsAndSize(store.state, size, phone)
+    assert.doesNotMatch(JSON.stringify(view), /34\.5|48\.7|hidden-|368\.77|1,856|37,357|"progress"|trend/)
+    assert.match(view.visible, /••••/)
+  }
+  await store.actions['toggle-compact'](phone, {})
+  assert.doesNotMatch(checkBindingsAndSize(store.state, caps, phone).visible, /34\.5|48\.7|hidden-|368\.77/)
+  const other = checkBindingsAndSize(store.state, caps, tablet)
+  assert.match(other.visible, /368\.77/)
+  assert.match(other.visible, /progress/)
+  assert.equal(sessionOf(store.state, tablet).compact, false)
+  await store.actions['toggle-privacy'](phone, {})
+  assert.match(checkBindingsAndSize(store.state, caps, phone).visible, /368\.77/)
+})
+
+test('停用及配置换代后不展示余额、用量、套餐、错误或旧趋势，停用项仍可编辑', () => {
+  const state = fixture('openai-codex', {
+    generation: 'v1', balance: 72.6, usage: [{ label: '本周剩余%', value: 41.3 }],
+    details: [{ label: '套餐', kind: 'text', value: 'internal-plan' }],
+    extra: [{ label: '用量', value: 1632 }], error: 'old-error',
+  })
+  state.menuId = id
+  for (const options of [{ enabled: false, generation: 'v1' }, { enabled: true, generation: 'v2' }]) {
+    Object.assign(state.config.providers[0], options)
+    const { visible, data } = checkBindingsAndSize(state)
+    assert.doesNotMatch(visible + JSON.stringify(data), /72\.6|41\.3|old-error|internal-plan|1,632/)
+    assert.match(visible, /card-edit/)
+    if (!options.enabled) assert.doesNotMatch(visible, /card-refresh/)
+  }
+})
+
+test('紧凑列表、配色与菜单均可切换，不把用户留在不可编辑的页面', async (t) => {
+  const { store } = await running(t, async () => assert.fail('设置不应联网'))
+  const state = automatic({ data: { balance: 1.23, currency: 'USD' } })
+  Object.assign(store.state, { config: state.config, results: state.results })
+  await store.actions['display-settings'](phone, {})
+  const settings = store.panelView(caps, phone)
+  for (const action of ['toggle-privacy', 'toggle-compact', 'toggle-tint']) assert.match(JSON.stringify(settings), new RegExp(action))
+  await store.actions['toggle-tint'](phone, {})
+  assert.equal(store.panelView(caps, phone).children[0].style.card, 'surface')
+  await store.actions['toggle-compact'](phone, {})
+  const compact = store.panelView(caps, phone).children[0]
+  assert.equal(compact.type, 'list')
+  assert.equal(compact.items[0].trailing, '$1.23')
+  await store.actions['card-menu'](phone, { value: compact.items[0].action.args })
+  const full = store.panelView(caps, phone).children[0]
+  assert.equal(full.type, 'stack')
+  assert.match(JSON.stringify(full), /card-edit/)
+  await store.actions['card-menu'](phone, { value: { id } })
+  assert.equal(store.panelView(caps, phone).children[0].type, 'list')
+})
+
+test('原生预算覆盖 24 家、每个应用独立明细、旧缓存长标签，三页均无遗漏', () => {
+  const state = createState({ now, displaySettings: true })
+  for (let i = 0; i < 24; i++) {
+    const service = 'p_' + String(i).padStart(8, '0')
+    state.config.providers.push({ id: service, ...presetDraft('acedata'), name: '喵'.repeat(22) + i })
+    state.results[service] = {
+      ok: true, fetchedAt: now, error: '旧错误'.repeat(200),
+      applications: Array.from({ length: 24 }, (_, j) => ({ unit: j % 2 ? 'tokens' : 'points', remaining: 300 + j, used: 500 + j })),
+      usage: Array.from({ length: 2 }, () => ({ label: '很长'.repeat(300), value: 8374832 })),
+      details: Array.from({ length: 6 }, () => ({ kind: 'text', label: '明细'.repeat(40), value: '数据'.repeat(100) })),
+    }
+  }
+  for (const size of [caps, { ...caps, locale: 'en-US' }, { ...caps, components: ['form', 'textField', 'tabs', 'list'] }]) {
+    const actual = []
+    for (let page = 0; page < 3; page++) {
+      state.page = page
+      state.menuId = state.config.providers[page * 8 + 7].id
+      const { view, resolved, data } = checkBindingsAndSize(state, size)
+      assert.equal(data.cards.length, 24)
+      assert.equal(data.rows.length, 24)
+      const ids = nodes(view, 'list').flatMap(({ items }) => items.filter(({ action }) => action?.id === 'card-menu').map(({ action }) => action.args.id))
+      assert.equal(ids.length, 8)
+      actual.push(...ids)
+      const json = JSON.stringify(resolved)
+      assert.match(json, /card-edit/)
+      assert.match(json, /card-delete/)
+      assert.match(json, size.locale === 'en-US' ? /523 tokens/ : /523 Token/)
+      assert.doesNotMatch(json, /chevron_|未显示/)
+    }
+    assert.deepEqual(actual, state.config.providers.map((p) => p.id))
+  }
+})
+
+test('所有模板中英文、紧凑、隐私、无结果状态使用有效绑定，无空指标和越界节点', () => {
+  for (const preset of PRESET_IDS) {
+    const state = fixture(preset, {
+      usage: [{ label: '缺项', value: null }], extra: [{ label: '缺值', value: '' }], details: [],
+    })
+    for (const size of [caps, { ...caps, locale: 'en-US' }, {}]) {
+      for (const mode of [{ compact: false }, { compact: true }, { compact: false, privateMode: true }]) {
+        Object.assign(state, { privateMode: false, ...mode })
+        const { visible } = checkBindingsAndSize(state, size)
+        assert.doesNotMatch(visible, /缺项|缺值|—|NaN|Infinity|undefined/)
+      }
+    }
+  }
+})
